@@ -1,7 +1,12 @@
 // What a runtime adapter, and the adapter conformance suites, build on: the "@narada/core/adapter"
 // entry. Apps do not import it. The in-memory store is not part of it.
 
+export { BUS_VERSION, FILE_MISSING, FileMissingError } from "./adapter";
+// The incremental hashes behind `FileAccess.hash`: an adapter feeds them a kept file in chunks.
+export { Sha256 } from "./hash";
+export { Md5 } from "./md5";
 export type {
+  BusError,
   CloseEventLike,
   ConnectionSnapshot,
   FileAccess,

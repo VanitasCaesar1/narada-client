@@ -14,6 +14,7 @@ import { storageKey } from "../src/storage-key";
 import { deleteMemoryStore, openMemoryStore, probeMemoryStore } from "../src/store/memory";
 import { STORE_SCHEMA } from "../src/store/schema";
 import type { Row, Store } from "../src/store/types";
+import { TabHub } from "./tabs";
 
 export const SERVER = "https://chat.example.com";
 export const USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -175,7 +176,7 @@ class NoSocket {
 
 export function makeAdapter(server: FakeServer, over: Partial<RuntimeAdapter> = {}): TestAdapter {
   let uuids = 0;
-  const posted: TabMessage[] = [];
+  const tabs = new TabHub().tab();
   const clock = { now: 1_700_000_000_000 };
   const adapter: TestAdapter = {
     name: "web",
@@ -187,14 +188,7 @@ export function makeAdapter(server: FakeServer, over: Partial<RuntimeAdapter> = 
     deleteStore: deleteMemoryStore,
     randomUUID: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}`,
     appState: { get: () => "active", subscribe: () => () => undefined },
-    tabs: {
-      singleTab: false,
-      runAsLeader: () => undefined,
-      post: (msg) => {
-        posted.push(msg);
-      },
-      subscribe: () => () => undefined,
-    },
+    tabs,
     files: {
       keep: () => Promise.reject(new Error("unused")),
       open: () => Promise.reject(new Error("unused")),
@@ -208,7 +202,7 @@ export function makeAdapter(server: FakeServer, over: Partial<RuntimeAdapter> = 
     },
     now: () => clock.now,
     ...over,
-    posted,
+    posted: tabs.posted,
     mediaCleared: 0,
     clock,
   };

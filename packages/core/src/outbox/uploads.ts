@@ -7,11 +7,13 @@
 //
 // One upload rule: a failure of any step starts that file over from the kept copy (allocate, PUT,
 // complete). No session, URL or progress is stored between attempts. Only the hashes and the ids of
-// completed uploads are. When the kept copy is gone the send fails with `attachment_missing`.
+// completed uploads are. When the kept copy is gone (`FileAccess` rejects with a `FileMissingError`)
+// the send fails with `attachment_missing`; any other failure to read it is tried again, and counts.
 //
 // Nothing here holds a transaction open across a call: files are hashed, uploaded and completed
 // first, and each result is written afterwards in its own small transaction.
 
+import { FILE_MISSING } from "../adapter";
 import type { ClientContext, Service } from "../client";
 import { NaradaError, invalidResponse, networkError, sdkError } from "../errors";
 import type { Logger } from "../log";
@@ -43,7 +45,7 @@ function aborted(): NaradaError {
   return networkError("The upload was cancelled.", { aborted: true });
 }
 
-/** Waits for `promise`, or ends at once with a network error when `signal` aborts (the adapter's PUT cannot be stopped). */
+/** Waits for `promise`, or ends at once with a network error when `signal` aborts (a file read cannot be stopped). */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(aborted());
   return new Promise<T>((resolve, reject) => {
@@ -187,7 +189,7 @@ export class Uploads implements Service, Uploader {
         hashes = await untilAborted(ctx.adapter.files.hash(row.kept), signal);
       } catch (err) {
         if (signal.aborted) throw aborted();
-        throw this.missing(row, err);
+        throw this.unreadable(row, err);
       }
       row.sha256 = hashes.sha256.toLowerCase();
       row.md5 = hashes.md5.toLowerCase();
@@ -226,14 +228,19 @@ export class Uploads implements Service, Uploader {
       body = await untilAborted(ctx.adapter.files.open(file.kept), signal);
     } catch (err) {
       if (signal.aborted) throw aborted();
-      throw this.missing(file, err);
+      throw this.unreadable(file, err);
     }
     this.setProgress(file.op_id, file.file_id, 0, file.size);
     let status: number;
     try {
-      const sent = ctx.adapter.upload({ url: target.upload.url, headers: target.upload.headers }, body, (done, total) => {
-        this.setProgress(file.op_id, file.file_id, done, total > 0 ? total : file.size);
-      });
+      const sent = ctx.adapter.upload(
+        { url: target.upload.url, headers: target.upload.headers },
+        body,
+        (done, total) => {
+          this.setProgress(file.op_id, file.file_id, done, total > 0 ? total : file.size);
+        },
+        signal,
+      );
       status = (await untilAborted(sent, signal)).status;
     } catch (err) {
       if (signal.aborted) throw aborted();
@@ -249,10 +256,16 @@ export class Uploads implements Service, Uploader {
     await this.store(ctx, file);
   }
 
-  /** The kept copy cannot be read: the user cleared the app's data (or the platform did). */
-  private missing(file: FileRow, cause: unknown): NaradaError {
-    this.log?.warn("a kept file cannot be read", { fileId: file.file_id, opId: file.op_id, error: cause });
-    return sdkError("attachment_missing", { file_id: file.file_id, name: file.name });
+  /**
+   * The kept copy cannot be read. A `FileMissingError` means it is gone (the user cleared the app's
+   * data, or the platform did): the send fails. Any other error is a read that failed: the file starts
+   * over like any failed upload, and the attempt counts toward the send's limit.
+   */
+  private unreadable(file: FileRow, cause: unknown): NaradaError {
+    const gone = (cause as { code?: unknown } | null)?.code === FILE_MISSING;
+    this.log?.warn(gone ? "a kept file is gone" : "a kept file cannot be read", { fileId: file.file_id, opId: file.op_id, error: cause });
+    if (gone) return sdkError("attachment_missing", { file_id: file.file_id, name: file.name });
+    return new NaradaError({ code: "upload_failed", action: "give_up", message: "The kept file could not be read.", details: { read: true }, cause });
   }
 
   /** Writes the row's hashes and upload id, unless the row was removed meanwhile. */

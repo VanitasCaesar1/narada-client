@@ -316,6 +316,31 @@ describe("the upload", () => {
     expect(k.up.puts).toEqual([]);
   });
 
+  it("a kept file that cannot be read for another reason is a counted retry, not attachment_missing", async () => {
+    const k = kit();
+    await startAsUser(k.r);
+    await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
+    k.files.jam("a.png");
+    k.r.outbox.kick();
+    await settle(16);
+    expect(await ofKind(k.r, "send")).toMatchObject([{ status: "queued", server_failures: 1, error: { code: "upload_failed", action: "give_up" } }]);
+    expect(k.posts(`POST ${UPLOADS_PATH}`)).toEqual([]);
+  });
+
+  it("the same at the PUT: the copy hashed but cannot be opened, so the file starts over and the attempt counts", async () => {
+    const k = kit();
+    k.up.auto = () => 200;
+    await startAsUser(k.r);
+    k.r.server.on(`POST ${UPLOADS_PATH}`, () => {
+      k.files.jam("a.png");
+      return reply(201, { data: [{ id: "upload1", expires_at: null, upload: { url: "https://storage.example.com/upload1", method: "PUT", headers: {}, expires_at: "2030-01-01T00:00:00Z" } }] });
+    });
+    await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
+    await settle(16);
+    expect(await ofKind(k.r, "send")).toMatchObject([{ status: "queued", server_failures: 1, error: { code: "upload_failed" } }]);
+    expect(k.up.puts).toEqual([]);
+  });
+
   it("upload_invalid_state on the message starts every file over", async () => {
     const k = kit();
     k.up.auto = () => 200;
@@ -380,6 +405,27 @@ describe("removing the kept files", () => {
     await settle(16);
     expect(k.posts(`POST ${SEND_PATH}`)).toEqual([]);
     expect(k.posts("POST /uploads/upload1/complete")).toEqual([]);
+  });
+
+  it("a cancelled upload reaches the adapter as an aborted signal, so the PUT stops", async () => {
+    const k = kit();
+    await startAsUser(k.r);
+    await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
+    await settle(16);
+    const [entry] = await entries(k.r);
+    expect(k.up.puts[0]?.signal.aborted).toBe(false);
+    await k.r.actions.remove(ROOM, `c:${entry?.op_id}`);
+    await settle(16);
+    expect(k.up.puts[0]?.signal.aborted).toBe(true);
+  });
+
+  it("a client stop aborts the signal of a running PUT", async () => {
+    const k = kit();
+    await startAsUser(k.r);
+    await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
+    await settle(16);
+    await k.r.client.stop();
+    expect(k.up.puts[0]?.signal.aborted).toBe(true);
   });
 
   it("deleting a send that waits in the queue removes its copies at once", async () => {

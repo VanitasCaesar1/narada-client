@@ -17,11 +17,16 @@ describe("exports", () => {
     expect(Object.keys(adapterApi).sort()).toMatchInlineSnapshot(`
       [
         "ALL_TABLES",
+        "BUS_VERSION",
         "CACHE_META_KEYS",
         "CACHE_TABLES",
+        "FILE_MISSING",
+        "FileMissingError",
+        "Md5",
         "PERSISTENT_META_KEYS",
         "PERSISTENT_TABLES",
         "STORE_SCHEMA",
+        "Sha256",
         "StoreError",
         "TABLES",
         "activityKey",

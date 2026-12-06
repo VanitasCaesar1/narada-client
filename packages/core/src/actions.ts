@@ -34,7 +34,6 @@ import {
   writeSend,
 } from "./outbox/entries";
 import type { FileRow, Subject, WriteEnv } from "./outbox/entries";
-import type { Outbox } from "./outbox/scheduler";
 import type { RoomRow } from "./sync";
 import type { MessageRow } from "./timeline/apply";
 import type { ReadTx, WriteTx } from "./store/types";
@@ -106,11 +105,21 @@ function asStorageFull(err: unknown): unknown {
 
 // ── The service ───────────────────────────────────────────────────────────────────────────────
 
+/** What Actions asks of the scheduler: the scheduler itself in the leader tab, a bus message to it in a follower (coordinator.ts). */
+export interface OutboxControl {
+  /** Something was written: run what is ready. */
+  kick(): void;
+  /** Stop the call of an entry that was removed. */
+  cancel(opId: string): void;
+  /** Remove the kept files of sends that are gone. */
+  collect(): void;
+}
+
 export class Actions implements Service {
   private ctx: ClientContext | undefined;
-  private readonly outbox: Outbox;
+  private readonly outbox: OutboxControl;
 
-  constructor(outbox: Outbox) {
+  constructor(outbox: OutboxControl) {
     this.outbox = outbox;
   }
 
