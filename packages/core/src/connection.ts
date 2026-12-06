@@ -28,6 +28,9 @@ type SocketState = "idle" | "connecting" | "open";
 /** Called before every connect: `socket` is the one in use, `userId` the Narada user id of the ticket. */
 export type SocketListener = (socket: Socket, userId: string) => void;
 
+/** Called whenever the inbox channel is joined (true) or lost (false): a socket close, a rejected rejoin, a closed channel. */
+export type InboxListener = (joined: boolean) => void;
+
 export class Connection implements Service {
   private ctx: ClientContext | undefined;
   private log: Logger | undefined;
@@ -46,8 +49,12 @@ export class Connection implements Service {
   /** The app was in the background for `backgroundSocketCloseMs` and the socket was closed for it. */
   private backgroundClosed = false;
   private inboxJoined = false;
+  /** A sync engine is registered: the client is `online` only after it has started (see `reportSyncStarted`). */
+  private syncRequired = false;
+  private syncStarted = false;
   private reported: "online" | "other" = "other";
   private readonly listeners = new Set<SocketListener>();
+  private readonly inboxListeners = new Set<InboxListener>();
   private unsubscribers: (() => void)[] = [];
 
   /** The phoenix.js Socket of this run (undefined before the first ticket and after `stop()`). */
@@ -66,11 +73,52 @@ export class Connection implements Service {
     };
   }
 
-  /** Channels reports whether the inbox channel is joined; the client is `online` when it is and the socket is open. */
+  /** Channels reports whether the inbox channel is joined; the client is `online` when it is, the socket is open and the sync engine has started. */
   reportInbox(joined: boolean): void {
+    this.setInbox(joined);
+    this.syncState();
+  }
+
+  /**
+   * Calls `cb` every time the inbox channel is joined or lost, and right away when it is joined
+   * now. The sync engine runs from it. Returns the unsubscribe function.
+   */
+  onInbox(cb: InboxListener): () => void {
+    this.inboxListeners.add(cb);
+    if (this.inboxJoined) cb(true);
+    return () => {
+      this.inboxListeners.delete(cb);
+    };
+  }
+
+  /**
+   * The sync engine registers itself (from its `start`): from then on the client is `online` only
+   * while it has started, so that `online` means the inbox is being brought up to date.
+   */
+  requireSync(): void {
+    this.syncRequired = true;
+    this.syncState();
+  }
+
+  /** The sync engine has begun a run after the inbox join (not: finished it). Reset whenever the inbox channel is lost. */
+  reportSyncStarted(): void {
+    if (this.syncStarted) return;
+    this.syncStarted = true;
+    this.syncState();
+  }
+
+  /** Records whether the inbox is joined and tells the listeners (the sync engine) about a change. */
+  private setInbox(joined: boolean): void {
     if (this.inboxJoined === joined) return;
     this.inboxJoined = joined;
-    this.syncState();
+    if (!joined) this.syncStarted = false;
+    for (const cb of [...this.inboxListeners]) {
+      try {
+        cb(joined);
+      } catch (err) {
+        this.log?.error("an inbox listener threw", { error: err });
+      }
+    }
   }
 
   start(ctx: ClientContext): void {
@@ -82,6 +130,8 @@ export class Connection implements Service {
     this.sock = "idle";
     this.backgroundClosed = false;
     this.inboxJoined = false;
+    this.syncRequired = false;
+    this.syncStarted = false;
     this.reported = "other";
     this.unsubscribers = [
       ctx.onTicket((ticket) => {
@@ -104,6 +154,8 @@ export class Connection implements Service {
     this.ticket = undefined;
     this.sock = "idle";
     this.inboxJoined = false;
+    this.syncRequired = false;
+    this.syncStarted = false;
     this.reported = "other";
     socket?.disconnect();
     return Promise.resolve();
@@ -186,7 +238,6 @@ export class Connection implements Service {
     if (this.sock === "idle") return; // a close the core asked for, or one it has already handled
     const wasOpen = this.sock === "open";
     this.sock = "idle";
-    this.inboxJoined = false;
     this.clearHealthy();
     // Stop phoenix.js from doing anything of its own with this connection.
     socket.disconnect();
@@ -200,6 +251,7 @@ export class Connection implements Service {
     } else {
       this.log?.info("the socket closed", fields);
     }
+    this.setInbox(false);
     this.scheduleReconnect(networkError("The socket closed.", { code }));
   }
 
@@ -249,7 +301,7 @@ export class Connection implements Service {
   private syncState(): void {
     const ctx = this.ctx;
     if (ctx === undefined || !this.running) return;
-    const online = this.sock === "open" && this.inboxJoined;
+    const online = this.sock === "open" && this.inboxJoined && (!this.syncRequired || this.syncStarted);
     if (online && this.reported !== "online") {
       this.reported = "online";
       ctx.setState("online");
@@ -300,7 +352,7 @@ export class Connection implements Service {
     this.clearHealthy();
     this.sock = "idle";
     this.socket?.disconnect();
-    this.inboxJoined = false;
+    this.setInbox(false);
     this.reported = "other";
     ctx.setState("offline");
   }
