@@ -19,6 +19,16 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "noEmit": true
+    "noEmit": true,
+    // Packages type-check against each other's sources, so a clean checkout needs no build first.
+    // Published consumers resolve the package exports instead.
+    "paths": {
+      "@narada/core": ["./packages/core/src/index.ts"],
+      "@narada/core/adapter": ["./packages/core/src/adapter-api.ts"],
+      "@narada/adapter-tests": ["./packages/adapter-tests/src/index.ts"],
+      "@narada/adapter-tests/vitest": ["./packages/adapter-tests/src/vitest.ts"],
+      "@narada/adapter-tests/plain": ["./packages/adapter-tests/src/plain.ts"],
+      "@narada/web": ["./packages/web/src/index.ts"]
+    }
   }
 }

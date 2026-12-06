@@ -1,0 +1,29 @@
+{
+  "name": "@narada/core",
+  "version": "0.0.0",
+  "description": "The Narada client: store, sync, outbox and connection logic with no platform imports.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./adapter": {
+      "types": "./dist/adapter-api.d.mts",
+      "default": "./dist/adapter-api.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4"
+  }
+}
