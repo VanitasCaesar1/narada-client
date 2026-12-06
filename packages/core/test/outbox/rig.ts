@@ -1,9 +1,11 @@
 // The outbox tests' client: Actions (and, for the scheduler tests, the real Outbox) over the fake
 // HTTP server and the memory store.
 
+import type { RuntimeAdapter } from "../../src/adapter";
 import { Actions } from "../../src/actions";
 import type { Codec } from "../../src/codec";
 import { Outbox } from "../../src/outbox/scheduler";
+import { Uploads } from "../../src/outbox/uploads";
 import { targetKey } from "../../src/store/schema";
 import type { OutboxEntry, Row } from "../../src/store/types";
 import { USER_ID, reply, seed, settle, setup } from "../helpers";
@@ -25,20 +27,25 @@ export interface OutboxRig extends Setup {
  * Actions over a stub scheduler: nothing runs, so an entry stays as the write rules left it, and a
  * test puts it in any other state by hand.
  */
-export function rulesRig(opts: { codec?: Codec } = {}): OutboxRig {
+export function rulesRig(opts: { codec?: Codec; adapter?: Partial<RuntimeAdapter> } = {}): OutboxRig {
   const cancelled: string[] = [];
-  const outbox = { kick: () => undefined, cancel: (op: string) => void cancelled.push(op) } as unknown as Outbox;
+  const outbox = { kick: () => undefined, collect: () => undefined, cancel: (op: string) => void cancelled.push(op) } as unknown as Outbox;
   const actions = new Actions(outbox);
-  const s = setup({ services: [actions], ...(opts.codec === undefined ? {} : { codec: opts.codec }) });
+  const s = setup({ services: [actions], ...(opts.codec === undefined ? {} : { codec: opts.codec }), ...(opts.adapter === undefined ? {} : { adapter: opts.adapter }) });
   return { ...s, actions, outbox, cancelled };
 }
 
 /** The real scheduler (it starts after the ticket call) with Actions. The timelines are not part of it. */
-export function outboxRig(opts: { random?: () => number } = {}): OutboxRig {
-  const outbox = new Outbox({ onWrite: () => () => undefined });
+export function outboxRig(opts: { random?: () => number; adapter?: Partial<RuntimeAdapter>; uploads?: Uploads | null } = {}): OutboxRig & { uploads: Uploads | undefined } {
+  const uploads = opts.uploads === null ? undefined : (opts.uploads ?? new Uploads());
+  const outbox = new Outbox({ onWrite: () => () => undefined }, uploads);
   const actions = new Actions(outbox);
-  const s = setup({ services: [outbox, actions], ...(opts.random === undefined ? {} : { random: opts.random }) });
-  return { ...s, actions, outbox, cancelled: [] };
+  const s = setup({
+    services: [...(uploads === undefined ? [] : [uploads]), outbox, actions],
+    ...(opts.random === undefined ? {} : { random: opts.random }),
+    ...(opts.adapter === undefined ? {} : { adapter: opts.adapter }),
+  });
+  return { ...s, actions, outbox, cancelled: [], uploads };
 }
 
 export async function startRig(r: Setup): Promise<void> {

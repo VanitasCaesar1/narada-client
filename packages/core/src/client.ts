@@ -23,6 +23,7 @@ import { Actions } from "./actions";
 import { identityCodec } from "./codec";
 import type { Codec } from "./codec";
 import { Outbox } from "./outbox/scheduler";
+import { Uploads } from "./outbox/uploads";
 import { createLogFactory } from "./log";
 import type { LogLevel, LogSink, Logger } from "./log";
 import { getMeta } from "./meta";
@@ -162,8 +163,9 @@ function createServices(): Service[] {
   const channels = new Channels(connection);
   const sync = new Sync(channels, connection);
   const timelines = new Timelines(channels, sync);
-  const outbox = new Outbox(timelines);
-  return [connection, channels, sync, timelines, outbox, new Actions(outbox)];
+  const uploads = new Uploads();
+  const outbox = new Outbox(timelines, uploads);
+  return [connection, channels, sync, timelines, uploads, outbox, new Actions(outbox)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */

@@ -3,12 +3,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Outbox } from "../../src/outbox/scheduler";
+import { Uploads } from "../../src/outbox/uploads";
 import type { OutboxEntry, Row } from "../../src/store/types";
 import type { TimelineWrite } from "../../src/timeline/timeline";
 import { hang, seed, USER_ID } from "../helpers";
 import { useFakeClock } from "../connection-setup";
 import { OTHER, ROOM, created, messageOf, rig, seedRoom, settle, startOnline } from "../timeline/rig";
 import type { Rig } from "../timeline/rig";
+import { fakeFiles } from "./files";
 import { entryRow, SEND_PATH, sentReply } from "./rig";
 
 beforeEach(() => {
@@ -20,6 +22,16 @@ afterEach(() => {
 
 function withOutbox(): Rig {
   return rig({ extra: (timelines) => [new Outbox(timelines)] });
+}
+
+function withUploads(files: ReturnType<typeof fakeFiles>): Rig {
+  return rig({
+    adapter: { files },
+    extra: (timelines) => {
+      const uploads = new Uploads();
+      return [uploads, new Outbox(timelines, uploads)];
+    },
+  });
 }
 
 async function table(r: Rig, name: string): Promise<Row[]> {
@@ -136,6 +148,24 @@ describe("replay and first open", () => {
     r.timelines.mount(ROOM);
     await settle();
     expect(await outboxOf(r)).toEqual([]);
+  });
+});
+
+describe("kept files", () => {
+  it("the copies of a send the live message completed are removed once the timeline's transaction has committed", async () => {
+    const files = fakeFiles();
+    const r = withUploads(files);
+    r.server.on(`POST ${SEND_PATH}`, hang);
+    const kept = await files.keep({ name: "a.png", type: "image/png", size: 1 }, "send1");
+    await seed(r, "outbox", [entryRow("send1", { payload: { text: "x", type: "text", custom: {}, reply_to_id: null, file_ids: ["file1"] } })]);
+    await seed(r, "outbox_files", [{ file_id: "file1", op_id: "send1", name: "a.png", type: "image/png", size: 1, kept, sha256: "a", md5: "b", upload_id: "upload1" }]);
+    await open(r, 5, 5);
+    expect(files.stored.size).toBe(1);
+    r.push(ownCreated(6, "message6", "send1"));
+    await settle();
+    expect(await outboxOf(r)).toEqual([]);
+    expect(files.stored.size).toBe(0);
+    expect(await table(r, "outbox_files")).toEqual([]);
   });
 });
 

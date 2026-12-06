@@ -149,12 +149,14 @@ function fresh(entry: OutboxEntry): OutboxEntry {
 }
 
 /** One more than the room's newest entry, so the order of a room's entries is never a tie. */
-async function nextCreatedAt(tx: ReadTx, roomId: string, now: number): Promise<number> {
+export async function nextCreatedAt(tx: ReadTx, roomId: string, now: number): Promise<number> {
   const [last] = await tx.getAll("outbox", "by_room", { prefix: [roomId] }, { reverse: true, limit: 1 });
   return Math.max(now, last === undefined ? now : (last["created_at"] as number) + 1);
 }
 
 interface EntryInit {
+  /** A send's `op_id` is chosen by the caller when its files are kept under it before the write. */
+  opId?: string;
   roomId: string;
   kind: EntryKind;
   target?: { message_id?: string; send_op_id?: string };
@@ -164,7 +166,7 @@ interface EntryInit {
 
 async function createEntry(tx: WriteTx, env: WriteEnv, init: EntryInit): Promise<OutboxEntry> {
   const entry: OutboxEntry = {
-    op_id: env.uuid(),
+    op_id: init.opId ?? env.uuid(),
     room_id: init.roomId,
     kind: init.kind,
     ...(init.target === undefined ? {} : { target: init.target }),
@@ -319,13 +321,23 @@ export async function retryEntry(tx: WriteTx, entry: OutboxEntry): Promise<void>
 // ── The write rules ───────────────────────────────────────────────────────────────────────────
 
 /** A new send. The scheduler keeps its place in the room's order; it depends only on a send it replies to. */
-export async function writeSend(tx: WriteTx, env: WriteEnv, roomId: string, payload: SendPayload): Promise<OutboxEntry> {
-  return createEntry(tx, env, {
+export async function writeSend(
+  tx: WriteTx,
+  env: WriteEnv,
+  roomId: string,
+  payload: SendPayload,
+  attachments?: { opId: string; files: Omit<FileRow, "op_id">[] },
+): Promise<OutboxEntry> {
+  const entry = await createEntry(tx, env, {
+    ...(attachments === undefined ? {} : { opId: attachments.opId }),
     roomId,
     kind: "send",
     payload,
     dependsOn: payload.reply_to_op === undefined ? [] : [payload.reply_to_op],
   });
+  // The send owns its files; the rows are written in the entry's own transaction.
+  for (const file of attachments?.files ?? []) await tx.put("outbox_files", { ...file, op_id: entry.op_id } as unknown as Record<string, unknown>);
+  return entry;
 }
 
 /**
