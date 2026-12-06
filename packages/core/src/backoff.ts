@@ -1,5 +1,8 @@
 // The connection backoff (see the design, "Connection"): 1 s doubling to 30 s, with full jitter.
 
+import { retryDelaySeconds } from "./errors";
+import type { NaradaError } from "./errors";
+
 export const BACKOFF_START_MS = 1000;
 export const BACKOFF_MAX_MS = 30_000;
 
@@ -10,4 +13,12 @@ export const BACKOFF_MAX_MS = 30_000;
 export function backoffDelayMs(attempt: number, random: () => number): number {
   const ceiling = Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** Math.max(0, attempt - 1));
   return Math.floor(random() * ceiling);
+}
+
+/**
+ * How long to wait after a failure: the backoff, or the wait the error names (`Retry-After`,
+ * `details.retry_after`) when that is longer.
+ */
+export function retryWaitMs(attempt: number, random: () => number, error: NaradaError): number {
+  return Math.max(backoffDelayMs(attempt, random), (retryDelaySeconds(error) ?? 0) * 1000);
 }

@@ -1,20 +1,22 @@
 // createClient and the client's lifecycle (see the design, "Client lifecycle"): the state machine,
 // the two-phase start, stop, logout and resetLocalData.
 //
-// The network phase ends with the ticket call. The Connection (Group 5) takes over from there, so
-// until it is registered the state stays `connecting` after the ticket call. Every later subsystem
-// is a Service: it is registered in SERVICES below, started in registration order when the local
+// The network phase ends with the ticket call. The Connection takes over from there: it opens the
+// socket with that ticket and sets `online` once the inbox channel is joined. Every subsystem is a
+// Service: it is registered in createServices below, started in registration order when the local
 // phase ends, and stopped in reverse order.
 
 import type { RuntimeAdapter, Subscribable } from "./adapter";
-import { backoffDelayMs } from "./backoff";
+import { retryWaitMs } from "./backoff";
 import { ensureInstallationId, obtainTicket } from "./device";
 import type { DeviceDeps, SocketTicket } from "./device";
 import type { NaradaError } from "./errors";
-import { fromStoreError, retryDelaySeconds, toNaradaError } from "./errors";
+import { fromStoreError, toNaradaError } from "./errors";
 import { Http, defaultTimers } from "./http";
 import type { HttpFatal, Timers, TokenProvider } from "./http";
 import { checkTicketSubject, recordUserId } from "./identity";
+import { Channels } from "./channels";
+import { Connection } from "./connection";
 import { createLogFactory } from "./log";
 import type { LogLevel, LogSink, Logger } from "./log";
 import { getMeta } from "./meta";
@@ -105,17 +107,32 @@ export interface ClientContext {
   /** A logger for a namespace, for example `ctx.log("sync")`. */
   readonly log: (namespace: string) => Logger;
   readonly adapter: RuntimeAdapter;
+  /** The client's timers (tests replace them). */
+  readonly timers: Timers;
+  /** The random source of the backoff (tests replace it); returns [0, 1). */
+  random(): number;
   /** The storage key: the store's name, and the base of the leader lock and the bus channel. */
   readonly storageKey: string;
   /** The `/server` reply: the cached one until the live one arrives; undefined on a first, offline run. */
   server(): ServerInfo | undefined;
   now(): number;
+  /** False once the run this context belongs to has ended (stopped, signed out, blocked, reload). */
+  isActive(): boolean;
+  /** Ignored once the run has ended, so a late socket event cannot overwrite `signed_out`. */
   setState(state: ClientState, reason?: StateReason, error?: NaradaError): void;
   /**
    * Calls `cb` after every successful ticket call of the network phase (step 6): the Connection
    * and the Scheduler start from it. Returns the unsubscribe function.
    */
   onTicket(cb: (ticket: SocketTicket) => void): () => void;
+  /**
+   * A new socket ticket for a reconnect: the same steps as the network phase (device registration
+   * when needed, the `device_revoked` check, the identity checks, the user id record). Resolves
+   * undefined when the call ended the run (a revoked device, a token for another user); a
+   * `unauthorized` or `account_suspended` failure ends the run too and is thrown. Every other
+   * failure is thrown for the caller to retry with backoff.
+   */
+  fetchTicket(): Promise<SocketTicket | undefined>;
 }
 
 /** A subsystem. The client starts services in registration order and stops them in reverse. */
@@ -124,9 +141,10 @@ export interface Service {
   stop(): Promise<void>;
 }
 
-/** The services of a client, in registration order. Later groups add Connection (5), Sync (7), Timelines (8), Scheduler and actions (9), Coordinator (10) and live queries (11). */
+/** The services of a client, in registration order. Later groups add Sync (7), Timelines (8), Scheduler and actions (9), Coordinator (10) and live queries (11). */
 function createServices(): Service[] {
-  return [];
+  const connection = new Connection();
+  return [connection, new Channels(connection)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
@@ -301,10 +319,10 @@ class ClientImpl implements Client {
     if (generation !== this.generation) return; // a versionchange ended this run while it opened
 
     this.http.resetToken();
-    this.startServices();
-    this.setStatus({ state: "connecting" });
     const abort = new AbortController();
     this.networkAbort = abort;
+    this.startServices(generation, abort.signal);
+    this.setStatus({ state: "connecting" });
     this.runNetwork(generation, abort.signal).catch((err: unknown) => {
       this.log.error("the network phase failed", { error: err });
     });
@@ -321,7 +339,7 @@ class ClientImpl implements Client {
     this.serverInfo = await loadCachedServerInfo(this.store);
   }
 
-  private startServices(): void {
+  private startServices(generation: number, signal: AbortSignal): void {
     const store = this.store;
     if (store === undefined) return;
     const ticketListeners = this.ticketListeners;
@@ -330,21 +348,27 @@ class ClientImpl implements Client {
       http: this.http,
       log: this.makeLog,
       adapter: this.adapter,
+      timers: this.timers,
+      random: this.random,
       storageKey: this.key,
       server: () => this.serverInfo,
       now: () => this.now(),
-      setState: (state, reason, error) =>
+      isActive: () => this.isCurrent(generation),
+      setState: (state, reason, error) => {
+        if (!this.isCurrent(generation)) return;
         this.setStatus({
           state,
           ...(reason === undefined ? {} : { reason }),
           ...(error === undefined ? {} : { error }),
-        }),
+        });
+      },
       onTicket: (cb) => {
         ticketListeners.add(cb);
         return () => {
           ticketListeners.delete(cb);
         };
       },
+      fetchTicket: () => this.ticketStep(generation, signal),
     };
     for (const service of this.services) {
       try {
@@ -372,7 +396,7 @@ class ClientImpl implements Client {
         attempt += 1;
         // Every other failure is retried with backoff: the error decides how long to wait (a
         // rate limit names its wait), not whether to keep trying; the state shows it as `offline`.
-        const wait = Math.max(backoffDelayMs(attempt, this.random), (retryDelaySeconds(error) ?? 0) * 1000);
+        const wait = retryWaitMs(attempt, this.random, error);
         this.log.warn("the network phase failed; retrying", {
           attempt,
           code: error.code,
@@ -391,7 +415,6 @@ class ClientImpl implements Client {
   private async networkPhase(generation: number, signal: AbortSignal): Promise<void> {
     const store = this.store;
     if (store === undefined) return;
-    const deps: DeviceDeps = { http: this.http, store, adapter: this.adapter, log: this.makeLog("device") };
 
     // 4. GET /server. Until it answers, limits and features come from meta.server.
     const info = await fetchServerInfo(this.http, { signal });
@@ -406,23 +429,8 @@ class ClientImpl implements Client {
     await saveServerInfo(store, info);
 
     // 5 and 6. Register the device when needed, then ask for the ticket.
-    const outcome = await obtainTicket(deps, this.installationId, { signal });
-    if (!this.isCurrent(generation)) return;
-    if (outcome.kind === "revoked") {
-      this.log.warn("the server revoked this device; the local data is deleted");
-      this.revokedWipe();
-      return;
-    }
-    const { ticket } = outcome;
-    try {
-      checkTicketSubject(ticket.subject, this.options.user);
-    } catch (err) {
-      const error = toNaradaError(err);
-      this.stopRun({ state: "signed_out", reason: "user_mismatch", error });
-      return;
-    }
-    await recordUserId(store, ticket.user_id, this.makeLog("identity"));
-    if (!this.isCurrent(generation)) return;
+    const ticket = await this.ticketStep(generation, signal);
+    if (ticket === undefined) return;
     for (const cb of [...this.ticketListeners]) {
       try {
         cb(ticket);
@@ -430,6 +438,34 @@ class ClientImpl implements Client {
         this.log.error("a ticket listener threw", { error: err });
       }
     }
+  }
+
+  /**
+   * Steps 5 and 6, also used for the ticket of every reconnect: registers the device when needed,
+   * asks for the ticket, checks the identity and records the user id. Undefined when the run ended.
+   */
+  private async ticketStep(generation: number, signal: AbortSignal): Promise<SocketTicket | undefined> {
+    const store = this.store;
+    if (store === undefined || !this.isCurrent(generation)) return undefined;
+    const deps: DeviceDeps = { http: this.http, store, adapter: this.adapter, log: this.makeLog("device") };
+    const outcome = await obtainTicket(deps, this.installationId, { signal });
+    if (!this.isCurrent(generation)) return undefined;
+    if (outcome.kind === "revoked") {
+      this.log.warn("the server revoked this device; the local data is deleted");
+      this.revokedWipe();
+      return undefined;
+    }
+    const { ticket } = outcome;
+    try {
+      checkTicketSubject(ticket.subject, this.options.user);
+    } catch (err) {
+      const error = toNaradaError(err);
+      this.stopRun({ state: "signed_out", reason: "user_mismatch", error });
+      return undefined;
+    }
+    await recordUserId(store, ticket.user_id, this.makeLog("identity"));
+    if (!this.isCurrent(generation)) return undefined;
+    return ticket;
   }
 
   private sleep(ms: number, signal: AbortSignal): Promise<void> {

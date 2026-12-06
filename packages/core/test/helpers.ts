@@ -294,7 +294,8 @@ export function setup(
   const internals: ClientInternals = {
     timers,
     random: opts.random ?? (() => 0.5),
-    ...(opts.services === undefined ? {} : { services: opts.services }),
+    // The client shell tests run without a Connection (their adapter has no socket).
+    services: opts.services ?? [],
   };
   const client = createClientWith(
     {
