@@ -7,5 +7,15 @@
     "ignore": [
       "phoenix"
     ]
+  },
+  {
+    "name": "@narada/web",
+    "path": "packages/web/dist/index.mjs",
+    "limit": "15 kB",
+    "gzip": true,
+    "ignore": [
+      "dexie",
+      "@narada/core"
+    ]
   }
 ]
