@@ -59,6 +59,14 @@ describe("requests", () => {
     expect(call.body).toEqual({ name: "x" });
   });
 
+  it("returns the whole body when the call asks for the envelope (a Log response keeps its paging fields)", async () => {
+    const r = rig();
+    const body = { data: { rooms: [] }, full_resync: false, next_cursor: "next", has_more: true };
+    r.server.on("GET /sync", () => reply(200, body));
+    expect(await r.http.get("/sync", { envelope: true })).toEqual(body);
+    expect(await r.http.get("/sync")).toEqual({ rooms: [] });
+  });
+
   it("returns undefined for a 204", async () => {
     const r = rig();
     r.server.on("DELETE /devices/current", () => reply(204));

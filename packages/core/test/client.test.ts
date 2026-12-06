@@ -597,6 +597,45 @@ describe("resetLocalData", () => {
     const s = setup();
     await expect(s.client.resetLocalData()).rejects.toThrow(/started/);
   });
+
+  it("tells the services before the cache is cleared and after, and goes on when one throws", async () => {
+    const events: string[] = [];
+    const seen: string[] = [];
+    const s = setup({
+      services: [
+        service("a", events, {
+          onCacheReset: async (phase) => {
+            // `before` still sees the cache; `after` sees it empty.
+            const store = await s.openStore();
+            seen.push(`${phase}:${await store.read(["rooms"], (tx) => tx.count("rooms"))}`);
+            await store.close();
+          },
+        }),
+        service("b", events, {
+          onCacheReset: (phase) => {
+            events.push(`reset ${phase}`);
+            throw new Error("boom");
+          },
+        }),
+        service("c", events),
+      ],
+    });
+    await seed(s, "rooms", [{ room_id: "room1", server: {}, local: {} }]);
+    await startAndSettle(s);
+    await s.client.resetLocalData();
+    expect(seen).toEqual(["before:1", "after:0"]);
+    expect(events.filter((e) => e.startsWith("reset"))).toEqual(["reset before", "reset after"]);
+    expect(s.logs.filter((l) => l.level === "error" && l.message.includes("cache reset"))).toHaveLength(2);
+  });
+
+  it("does not tell a stopped client's services (it has none running)", async () => {
+    const calls: string[] = [];
+    const s = setup({ services: [service("a", [], { onCacheReset: (phase) => void calls.push(phase) })] });
+    await startAndSettle(s);
+    await s.client.stop();
+    await s.client.resetLocalData();
+    expect(calls).toEqual([]);
+  });
 });
 
 describe("the store", () => {

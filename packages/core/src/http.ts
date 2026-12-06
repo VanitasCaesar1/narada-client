@@ -44,6 +44,11 @@ export interface RequestOptions {
   /** A call that gets no answer in this time fails with a network error. */
   timeoutMs?: number;
   signal?: AbortSignal;
+  /**
+   * Resolve with the whole reply body instead of its `data`. A Log response (`/sync`, event
+   * replay) keeps its paging fields next to `data`.
+   */
+  envelope?: boolean;
 }
 
 /** A token counts as expired this long before its `exp`. */
@@ -171,7 +176,7 @@ export class Http {
         this.options.onFatal({ reason: "unauthorized", error: outcome.error });
       }
     }
-    if (outcome.ok) return outcome.data as T;
+    if (outcome.ok) return (opts.envelope === true ? outcome.envelope : outcome.data) as T;
     const { error } = outcome;
     if (error.code === "account_suspended") this.options.onFatal({ reason: "account_suspended", error });
     this.options.log.warn("request failed", {
@@ -200,7 +205,7 @@ export class Http {
     url: string,
     token: string,
     opts: RequestOptions,
-  ): Promise<{ ok: true; data: unknown } | { ok: false; error: NaradaError }> {
+  ): Promise<{ ok: true; data: unknown; envelope: unknown } | { ok: false; error: NaradaError }> {
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     let body: string | undefined;
     if (opts.body !== undefined) {
@@ -222,9 +227,9 @@ export class Http {
       parsed = undefined;
     }
     if (response.ok) {
-      if (response.status === 204 || text === "") return { ok: true, data: undefined };
+      if (response.status === 204 || text === "") return { ok: true, data: undefined, envelope: undefined };
       if (typeof parsed !== "object" || parsed === null || !("data" in parsed)) throw invalidResponse(response.status, requestId);
-      return { ok: true, data: (parsed as { data: unknown }).data };
+      return { ok: true, data: (parsed as { data: unknown }).data, envelope: parsed };
     }
     const retryAfter = parseRetryAfter(response.headers.get("retry-after"), this.now());
     return {

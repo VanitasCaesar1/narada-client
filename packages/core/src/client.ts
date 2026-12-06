@@ -17,6 +17,7 @@ import type { HttpFatal, Timers, TokenProvider } from "./http";
 import { checkTicketSubject, recordUserId } from "./identity";
 import { Channels } from "./channels";
 import { Connection } from "./connection";
+import { Sync } from "./sync";
 import { createLogFactory } from "./log";
 import type { LogLevel, LogSink, Logger } from "./log";
 import { getMeta } from "./meta";
@@ -139,12 +140,18 @@ export interface ClientContext {
 export interface Service {
   start(ctx: ClientContext): void;
   stop(): Promise<void>;
+  /**
+   * Called around `resetLocalData()`. `before`: the cache is still there; stop whatever writes to it
+   * (a running sync, a timeline's replay). `after`: the cache and its cursors are gone; start over.
+   */
+  onCacheReset?(phase: "before" | "after"): void | Promise<void>;
 }
 
-/** The services of a client, in registration order. Later groups add Sync (7), Timelines (8), Scheduler and actions (9), Coordinator (10) and live queries (11). */
+/** The services of a client, in registration order. Later groups add Timelines (8), Scheduler and actions (9), Coordinator (10) and live queries (11). */
 function createServices(): Service[] {
   const connection = new Connection();
-  return [connection, new Channels(connection)];
+  const channels = new Channels(connection);
+  return [connection, channels, new Sync(channels, connection)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
@@ -257,11 +264,29 @@ class ClientImpl implements Client {
     return this.enqueue(async () => {
       const store = this.store;
       if (store === undefined) throw new Error("resetLocalData() needs a started client");
-      await store.write(["meta", ...CACHE_TABLES], async (tx) => {
-        for (const table of CACHE_TABLES) await tx.clear(table);
-        for (const name of CACHE_META_KEYS) await tx.delete("meta", name);
-      });
+      // The services of the running client (none after stop) hear about it: before, so that nothing
+      // of theirs writes to the cache once it is cleared; after, so that they start over.
+      const services = [...this.started];
+      await this.notifyReset(services, "before");
+      try {
+        await store.write(["meta", ...CACHE_TABLES], async (tx) => {
+          for (const table of CACHE_TABLES) await tx.clear(table);
+          for (const name of CACHE_META_KEYS) await tx.delete("meta", name);
+        });
+      } finally {
+        await this.notifyReset(services, "after");
+      }
     });
+  }
+
+  private async notifyReset(services: Service[], phase: "before" | "after"): Promise<void> {
+    for (const service of services) {
+      try {
+        await service.onCacheReset?.(phase);
+      } catch (err) {
+        this.log.error("a service failed to handle the cache reset", { phase, error: err });
+      }
+    }
   }
 
   // ── State ───────────────────────────────────────────────────────────────────────────────────
