@@ -18,12 +18,12 @@
 // transaction, the call is made with no transaction open, and the outcome is written in one more.
 
 import type { ClientContext, Service } from "../client";
-import { NaradaError, toNaradaError } from "../errors";
+import { NaradaError, sdkError, toNaradaError } from "../errors";
 import type { Logger } from "../log";
 import type { OutboxEntry } from "../store/types";
 import type { Timelines } from "../timeline/timeline";
 import { SERVER_FAILURE_LIMIT, decide } from "./errors";
-import { OUTBOX_TABLES, byCreated, failEntry, fileRowsOf, getEntry, markDone, putEntry, sweepDone, unfinishedEntries } from "./entries";
+import { OUTBOX_TABLES, byCreated, failEntry, fileRowsOf, getEntry, markDone, nextCreatedAt, putEntry, sweepDone, unfinishedEntries } from "./entries";
 import type { EditPayload } from "./entries";
 import { commit, execute, onTimelineWrite, prepare } from "./run";
 import type { Executed, Prepared, Uploader } from "./run";
@@ -85,6 +85,10 @@ export class Outbox implements Service {
 
   private readonly timelines: Pick<Timelines, "onWrite">;
   private readonly uploader: Uploader | undefined;
+  /** The upload step, with its progress; undefined when the outbox was built without one. */
+  get uploads(): Uploader | undefined {
+    return this.uploader;
+  }
 
   constructor(timelines: Pick<Timelines, "onWrite">, uploader?: Uploader) {
     this.timelines = timelines;
@@ -98,7 +102,11 @@ export class Outbox implements Service {
     this.log = ctx.log("outbox");
     this.unsubscribers = [
       // A send is completed, and a finished one deleted, in the transaction that moves the cursor.
-      this.timelines.onWrite(onTimelineWrite),
+      // The kept files of a deleted send go once that transaction has committed.
+      this.timelines.onWrite(async (tx, write) => {
+        await onTimelineWrite(tx, write);
+        queueMicrotask(() => void this.uploader?.sweep());
+      }),
       ctx.onTicket(() => {
         void this.begin(ctx);
       }),
@@ -151,6 +159,12 @@ export class Outbox implements Service {
     if (this.ctx !== ctx) return;
     this.active = true;
     void this.pump();
+    void this.uploader?.sweep();
+  }
+
+  /** The kept files of the sends that are gone or done can be removed (after a discard or a delete). */
+  collect(): void {
+    if (this.active) void this.uploader?.sweep();
   }
 
   // ── The loop ────────────────────────────────────────────────────────────────────────────────
@@ -210,6 +224,15 @@ export class Outbox implements Service {
         await failEntry(tx, claimed, errorOf(prepared));
         return { kind: "failed" };
       }
+      // Only a run that uploads is `uploading`; one that sends the message holds the room's line.
+      delete claimed.phase;
+      if (prepared.uploading) {
+        if (this.uploader === undefined) {
+          await failEntry(tx, claimed, errorOf(sdkError("not_supported")));
+          return { kind: "failed" };
+        }
+        claimed.phase = "uploading";
+      }
       await putEntry(tx, claimed);
       return { kind: "claimed", prepared: { ...prepared, entry: claimed } };
     });
@@ -228,20 +251,49 @@ export class Outbox implements Service {
       .finally(() => {
         this.jobs.delete(opId);
         this.kick();
+        this.collect();
       });
     this.jobs.set(opId, job);
   }
 
   private async run(ctx: ClientContext, prepared: Prepared, abort: AbortController): Promise<void> {
     const opId = prepared.entry.op_id;
+    if (prepared.uploading) {
+      await this.uploadStep(ctx, prepared, abort);
+      return;
+    }
     let executed: Executed;
     try {
-      executed = await execute(prepared, { http: ctx.http, signal: abort.signal, uploader: this.uploader });
+      executed = await execute(prepared, { http: ctx.http, signal: abort.signal });
     } catch (err) {
       await this.failed(ctx, opId, toNaradaError(err), abort);
       return;
     }
     await ctx.store.write(OUTBOX_TABLES, (tx) => commit(tx, opId, executed));
+  }
+
+  /**
+   * The run of a send whose files need uploading. While it runs the send does not hold the room's
+   * line. When the files are uploaded the send goes back to `queued` at the end of the room's
+   * entries, so it takes its server position behind the sends that went first (design: "Order"),
+   * and the next claim makes the POST.
+   */
+  private async uploadStep(ctx: ClientContext, prepared: Prepared, abort: AbortController): Promise<void> {
+    const opId = prepared.entry.op_id;
+    try {
+      await this.uploader?.upload(prepared.entry, prepared.files, abort.signal);
+    } catch (err) {
+      await this.failed(ctx, opId, toNaradaError(err), abort);
+      return;
+    }
+    await ctx.store.write(OUTBOX_TABLES, async (tx) => {
+      const entry = await getEntry(tx, opId);
+      if (entry === undefined || entry.status !== "sending") return;
+      const { phase, error, ...rest } = entry;
+      void phase;
+      void error;
+      await putEntry(tx, { ...rest, status: "queued", next_attempt_at: 0, created_at: await nextCreatedAt(tx, entry.room_id, ctx.now()) });
+    });
   }
 
   /** The call failed: apply what errors.ts decides, in one transaction. */

@@ -17,7 +17,7 @@
 
 import { NaradaError, networkError, sdkError } from "./errors";
 import type { ClientContext, Service } from "./client";
-import { checkSendLimits } from "./limits";
+import { checkSendLimits, normalizeContentType } from "./limits";
 import { getMeta } from "./meta";
 import {
   OUTBOX_TABLES,
@@ -33,7 +33,7 @@ import {
   writeRoomState,
   writeSend,
 } from "./outbox/entries";
-import type { Subject, WriteEnv } from "./outbox/entries";
+import type { FileRow, Subject, WriteEnv } from "./outbox/entries";
 import type { Outbox } from "./outbox/scheduler";
 import type { RoomRow } from "./sync";
 import type { MessageRow } from "./timeline/apply";
@@ -98,9 +98,10 @@ async function need(tx: ReadTx, roomId: string, key: string, userId: string | un
   return subject;
 }
 
-/** A QuotaExceededError from a store write is the SDK error `storage_full`. */
+/** A QuotaExceededError (a store write, a Blob in IndexedDB) or an ENOSPC (a copy into app storage): the device is full. */
 function asStorageFull(err: unknown): unknown {
-  return err instanceof Error && err.name === "QuotaExceededError" ? sdkError("storage_full") : err;
+  const full = err instanceof Error && (err.name === "QuotaExceededError" || (err as { code?: unknown }).code === "ENOSPC");
+  return full ? sdkError("storage_full") : err;
 }
 
 // ── The service ───────────────────────────────────────────────────────────────────────────────
@@ -143,35 +144,70 @@ export class Actions implements Service {
 
   // ── useSend ─────────────────────────────────────────────────────────────────────────────────
 
-  /** Queues a send. Rejects with `limit_exceeded`, `not_supported` or `storage_full` before anything is written. */
+  /**
+   * Queues a send. Rejects with `limit_exceeded`, `not_supported` or `storage_full` before anything
+   * is stored. Attachments are kept first (outside any transaction) under the send's op id, and the
+   * entry and their `outbox_files` rows are written in one transaction; a failure after `keep`
+   * removes the kept copies again.
+   */
   async send(roomId: string, text: string, opts: SendOptions = {}): Promise<void> {
     const ctx = this.running();
-    if ((opts.attachments ?? []).length > 0) {
-      // The upload step arrives with the next change; until then a send with files cannot be run.
-      throw sdkError("not_supported");
+    const picks = opts.attachments ?? [];
+    if (picks.length > 0) {
+      const server = ctx.server();
+      if (server !== undefined && !server.features.attachments.enabled) throw sdkError("not_supported");
     }
     const custom = opts.custom ?? {};
     const userId = await ctx.store.read(["meta"], (tx) => getMeta<string>(tx, "user_id"));
     const body = await ctx.codec.encode(text, { roomId, senderId: userId ?? "" });
-    checkSendLimits(ctx.server(), { body, custom });
-    await this.write(ctx, async (tx, env) => {
-      let replyToId: string | null = null;
-      let replyToOp: string | undefined;
-      if (opts.replyTo !== undefined) {
-        const parent = await need(tx, roomId, opts.replyTo, env.userId);
-        if (parent.kind === "message") replyToId = parent.messageId;
-        else if (parent.entry.status === "failed") throw sdkError("dependency_failed", { op_id: parent.entry.op_id });
-        else replyToOp = parent.entry.op_id;
+    checkSendLimits(ctx.server(), { body, custom, files: picks });
+    const opId = ctx.adapter.randomUUID();
+    const kept: Omit<FileRow, "op_id">[] = [];
+    try {
+      for (const pick of picks) {
+        kept.push({
+          file_id: ctx.adapter.randomUUID(),
+          name: pick.name,
+          type: normalizeContentType(pick.type),
+          size: pick.size,
+          kept: await ctx.adapter.files.keep(pick, opId),
+        });
       }
-      await writeSend(tx, env, roomId, {
-        text: body,
-        type: opts.type ?? "text",
-        custom,
-        reply_to_id: replyToId,
-        ...(replyToOp === undefined ? {} : { reply_to_op: replyToOp }),
-        file_ids: [],
+      await this.write(ctx, async (tx, env) => {
+        let replyToId: string | null = null;
+        let replyToOp: string | undefined;
+        if (opts.replyTo !== undefined) {
+          const parent = await need(tx, roomId, opts.replyTo, env.userId);
+          if (parent.kind === "message") replyToId = parent.messageId;
+          else if (parent.entry.status === "failed") throw sdkError("dependency_failed", { op_id: parent.entry.op_id });
+          else replyToOp = parent.entry.op_id;
+        }
+        await writeSend(
+          tx,
+          env,
+          roomId,
+          {
+            // A message of files only carries no body.
+            text: picks.length > 0 && body === "" ? null : body,
+            type: opts.type ?? "text",
+            custom,
+            reply_to_id: replyToId,
+            ...(replyToOp === undefined ? {} : { reply_to_op: replyToOp }),
+            file_ids: kept.map((f) => f.file_id),
+          },
+          picks.length > 0 ? { opId, files: kept } : undefined,
+        );
       });
-    });
+    } catch (err) {
+      for (const file of kept) {
+        try {
+          await ctx.adapter.files.remove(file.kept);
+        } catch (removeErr) {
+          ctx.log("actions").warn("a kept file could not be removed after a failed send", { error: removeErr });
+        }
+      }
+      throw asStorageFull(err);
+    }
   }
 
   /** Edits a message. A queued send is rewritten; a failed one is `not_editable`. */
@@ -198,6 +234,7 @@ export class Actions implements Service {
     const ctx = this.running();
     const removed = await this.write(ctx, async (tx, env) => writeDelete(tx, env, roomId, await need(tx, roomId, key, env.userId)));
     for (const entry of removed) if (entry.status === "sending") this.outbox.cancel(entry.op_id);
+    this.outbox.collect();
   }
 
   async react(roomId: string, key: string, emoji: string, on: boolean): Promise<void> {
@@ -281,5 +318,6 @@ export class Actions implements Service {
       const subject = await resolveKey(tx, roomId, key, env.userId);
       if (subject?.kind === "send" && subject.entry.status === "failed") await removeWithDependants(tx, subject.entry);
     });
+    this.outbox.collect();
   }
 }

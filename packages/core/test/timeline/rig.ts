@@ -2,6 +2,7 @@
 // fake HTTP server that serves one ledger per room (`GET /events`, `GET /history`).
 
 import { Channels } from "../../src/channels";
+import type { RuntimeAdapter } from "../../src/adapter";
 import type { Service } from "../../src/client";
 import { Connection } from "../../src/connection";
 import { Sync } from "../../src/sync";
@@ -222,7 +223,7 @@ export interface Rig extends Setup {
   receipts(): string[];
 }
 
-export function rig(opts: { withSync?: boolean; extra?: (timelines: Timelines) => Service[] } = {}): Rig {
+export function rig(opts: { withSync?: boolean; extra?: (timelines: Timelines) => Service[]; adapter?: Partial<RuntimeAdapter> } = {}): Rig {
   const rt = new FakeRealtime();
   const connection = new Connection();
   const channels = new Channels(connection);
@@ -231,7 +232,7 @@ export function rig(opts: { withSync?: boolean; extra?: (timelines: Timelines) =
   const appState = makeAppState();
   const s = setup({
     services: [connection, channels, ...(opts.withSync === true ? [sync] : []), timelines, ...(opts.extra?.(timelines) ?? [])],
-    adapter: { WebSocket: rt.WebSocket, appState },
+    adapter: { WebSocket: rt.WebSocket, appState, ...opts.adapter },
   });
   const hw = new Map<string, number>();
   rt.joinReply = (topic) => {

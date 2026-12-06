@@ -31,6 +31,8 @@ export interface Prepared {
   revision: number;
   /** A send's file rows, in order. */
   files: FileRow[];
+  /** A send whose files still need an upload: its run is the upload step (uploads.ts), not the POST. */
+  uploading: boolean;
 }
 
 /** What a call returned: the result of the entry and the local effect, applied in the same transaction as the status change. */
@@ -39,9 +41,12 @@ export interface Executed {
   apply?: (tx: WriteTx) => Promise<void>;
 }
 
-/** Brings a send's files to verified uploads (uploads.ts); returns the upload ids in the files' order. */
+/** The upload step of a send (uploads.ts). */
 export interface Uploader {
+  /** Brings the send's files to verified uploads and records their ids in the file rows; returns the ids in the files' order. */
   upload(entry: OutboxEntry, files: FileRow[], signal: AbortSignal): Promise<string[]>;
+  /** Removes the kept copies of sends that are gone or done. */
+  sweep(): Promise<void>;
 }
 
 // ── Preparing ─────────────────────────────────────────────────────────────────────────────────
@@ -62,12 +67,15 @@ async function messageOfSend(tx: ReadTx, roomId: string, userId: string | undefi
  */
 export async function prepare(tx: ReadTx, entry: OutboxEntry): Promise<Prepared | NaradaError> {
   const userId = await getMeta<string>(tx, "user_id");
-  const base = { entry, replyToId: null, revision: 1, files: [] as FileRow[] };
+  const base = { entry, replyToId: null, revision: 1, files: [] as FileRow[], uploading: false };
   if (entry.kind === "send") {
     const payload = entry.payload as SendPayload;
     const replyToId =
       payload.reply_to_id ?? (payload.reply_to_op === undefined ? null : ((await messageOfSend(tx, entry.room_id, userId, payload.reply_to_op)) ?? null));
-    return { ...base, replyToId, files: await fileRowsOf(tx, entry) };
+    const files = await fileRowsOf(tx, entry);
+    // A file row that is gone (the data of the app was cleared under a stored send) cannot come back.
+    if (files.length < payload.file_ids.length) return sdkError("attachment_missing");
+    return { ...base, replyToId, files, uploading: files.some((f) => f.upload_id === undefined) };
   }
   const needsMessage = entry.kind === "edit" || entry.kind === "delete" || entry.kind === "reaction" || entry.kind === "hide_message";
   if (!needsMessage) return base;
@@ -93,7 +101,6 @@ export async function prepare(tx: ReadTx, entry: OutboxEntry): Promise<Prepared 
 export interface RunDeps {
   http: Http;
   signal: AbortSignal;
-  uploader: Uploader | undefined;
 }
 
 const path = (roomId: string, rest = ""): string => `/rooms/${encodeURIComponent(roomId)}${rest}`;
@@ -122,11 +129,8 @@ export async function execute(prepared: Prepared, deps: RunDeps): Promise<Execut
   switch (entry.kind) {
     case "send": {
       const payload = entry.payload as SendPayload;
-      let attachments: string[] = [];
-      if (payload.file_ids.length > 0) {
-        if (deps.uploader === undefined) throw sdkError("not_supported");
-        attachments = await deps.uploader.upload(entry, prepared.files, signal);
-      }
+      // The upload step ran before this call (the scheduler), so every file has its upload id.
+      const attachments = prepared.files.map((f) => f.upload_id).filter((id): id is string => id !== undefined);
       const data = await http.post<unknown>(
         path(room, "/messages"),
         options({

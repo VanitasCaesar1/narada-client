@@ -76,12 +76,6 @@ describe("send", () => {
     await expect(r.actions.send(ROOM, "reply", { replyTo: "c:send1" })).rejects.toMatchObject({ code: "dependency_failed" });
     expect(await entries(r)).toHaveLength(1);
   });
-
-  it("refuses attachments until the upload step exists", async () => {
-    const r = await started();
-    await expect(r.actions.send(ROOM, "look", { attachments: [{ name: "a.png", type: "image/png", size: 3 }] })).rejects.toMatchObject({ code: "not_supported" });
-    expect(await entries(r)).toEqual([]);
-  });
 });
 
 // ── edit ──────────────────────────────────────────────────────────────────────────────────────
