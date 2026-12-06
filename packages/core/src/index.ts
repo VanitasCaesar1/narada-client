@@ -1,4 +1,15 @@
-// The public API of @narada/core. Group 4 adds createClient, NaradaError and the public types;
-// index.test.ts snapshots this list, so a new export is a reviewed change.
+// The public API of @narada/core. index.test.ts snapshots this list, so a new export is a reviewed
+// change. Later groups add the actions' types, Codec and the rest of Public API and hooks.
 // What the runtime adapters build on lives in adapter-api.ts (the "@narada/core/adapter" entry).
-export {};
+
+export { createClient } from "./client";
+export type {
+  Client,
+  ClientOptions,
+  ClientState,
+  ConnectionStatus,
+  LogoutResult,
+  StateReason,
+} from "./client";
+export { NaradaError } from "./errors";
+export type { LogLevel, LogSink } from "./log";

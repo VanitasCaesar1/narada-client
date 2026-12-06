@@ -53,6 +53,10 @@ importers:
         version: 24.19.4
 
   packages/core:
+    dependencies:
+      '@narada/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@types/node':
         specifier: 24.19.4
