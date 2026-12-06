@@ -1,0 +1,113 @@
+name: nightly
+
+# The web scenarios (Node and Playwright) against the minimum server commit the SDK supports
+# (`min_commit` in packages/protocol/server/server-version.json). The pinned commit is what ci.yml
+# tests on every change; this checks that the SDK still works with the oldest server it claims to.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  scenarios-min:
+    name: scenarios (${{ matrix.target }}, minimum server commit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [node, chromium, firefox, webkit]
+    env:
+      # The same Compose files and override as ci.yml (see the integration job there for why the override is last).
+      COMPOSE: docker compose -f .server/server/compose.yaml -f .server/server/compose.smoke.yaml -f tools/server/compose.override.yaml
+      # A missing stack is a failure here, never a skip.
+      SCENARIOS_REQUIRE_STACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Read the minimum server commit
+        id: pin
+        run: echo "min_commit=$(node -p "require('./packages/protocol/server/server-version.json').min_commit")" >> "$GITHUB_OUTPUT"
+      # The server repository is public, so no token is needed.
+      - name: Check out the server at the minimum commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.NARADA_SERVER_REPO }}
+          path: .server
+          ref: ${{ steps.pin.outputs.min_commit }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @narada/protocol build
+      - name: Install the browser
+        if: ${{ matrix.target != 'node' }}
+        run: pnpm --filter @narada/scenarios exec playwright install --with-deps ${{ matrix.target }}
+      - name: Read the server's development credentials from its Compose files
+        run: |
+          set -eu
+          admin_key=$(yq '.services.smoke.environment.SMOKE_ADMIN_KEY' .server/server/compose.smoke.yaml)
+          hs256_secret=$(yq '.services.narada.environment.NARADA_HS256_SECRET' .server/server/compose.yaml)
+          for value in "$admin_key" "$hs256_secret"; do
+            case "$value" in
+              ''|null) echo "::error::a credential is missing in the server's Compose files"; exit 1 ;;
+            esac
+            echo "::add-mask::$value"
+          done
+          echo "NARADA_ADMIN_KEY=$admin_key" >> "$GITHUB_ENV"
+          echo "NARADA_HS256_SECRET=$hs256_secret" >> "$GITHUB_ENV"
+      - name: Start the server
+        run: $COMPOSE up -d narada
+      - name: Wait for the server
+        run: |
+          for _ in $(seq 1 90); do
+            if curl -fs http://localhost:4000/health > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::the server was not healthy after 180 s"
+          exit 1
+      - name: Start the test proxy
+        run: |
+          set -eu
+          nohup pnpm --filter @narada/test-proxy start > proxy.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fs http://localhost:4101/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::the test proxy did not answer in 30 s"
+          exit 1
+      - name: Seed users and rooms, and set the bucket's CORS rule
+        run: node tools/server/seed.ts
+      - name: Run the scenarios in Node
+        if: ${{ matrix.target == 'node' }}
+        run: pnpm --filter @narada/scenarios exec vitest run test/node.test.ts
+      - name: Run the scenarios in ${{ matrix.target }}
+        if: ${{ matrix.target != 'node' }}
+        run: pnpm --filter @narada/scenarios exec playwright test --project=${{ matrix.target }}
+      - name: Upload the traces and the report
+        if: ${{ !cancelled() && matrix.target != 'node' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.target }}
+          path: |
+            packages/scenarios/playwright-report
+            packages/scenarios/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Show the logs
+        if: failure()
+        run: |
+          $COMPOSE logs --no-color --tail 200
+          echo "== test proxy"
+          cat proxy.log || true
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v
