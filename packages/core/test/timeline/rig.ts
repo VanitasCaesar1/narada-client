@@ -291,9 +291,11 @@ export async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) await flush();
 }
 
-/** Seeds a room with a cursor and cached messages (sequence numbers), before the client starts. */
+/** Seeds a room with a cursor, a range and cached messages (sequence numbers), before the client starts. */
 export async function seedRoom(r: Setup, room: string, cursor: number | null, messages: number[] = [], over: Record<string, unknown> = {}): Promise<void> {
-  await seed(r, "rooms", [storedRoom(room, { cursor }, over)]);
+  // The cached messages are the range, up to the cursor; a room with a cursor and none has the empty range.
+  const range = cursor === null ? {} : { range_start: messages.length > 0 ? Math.min(...messages) : cursor + 1, range_end: cursor };
+  await seed(r, "rooms", [storedRoom(room, { cursor, ...range }, over)]);
   await seed(r, "messages", messages.map((sequence) => storedMessage(room, sequence, `message${sequence}`)));
 }
 

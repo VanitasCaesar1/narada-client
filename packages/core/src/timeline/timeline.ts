@@ -15,6 +15,8 @@
 //     room's cached messages first. `cursor_below_floor` and `cursor_after_high_water` drop them too
 //     and reopen the room (the design differs from the protocol's advice on purpose).
 //   - While a job runs, live events only wait in the buffer; the job drains it when it is done.
+//   - The cached range (`range_start`, `range_end`, see range.ts) is set by the first-open path, moves
+//     up with the cursor, is dropped with the cache, and is extended downwards by `loadOlder`.
 //
 // Everything that writes follows "fetch first, then write": a page is fetched with no store work
 // pending, then applied in one transaction. Every write of a room goes through one chain, so events
@@ -26,15 +28,16 @@ import type { Channels } from "../channels";
 import { LINGER_MS } from "../channels";
 import { retryWaitMs } from "../backoff";
 import type { ClientContext, Service } from "../client";
-import { invalidResponse, toNaradaError } from "../errors";
+import { invalidResponse, networkError, toNaradaError } from "../errors";
 import type { Logger } from "../log";
 import { Receipts } from "../receipts";
 import type { ReceivedMessage } from "../receipts";
 import { applyRemoval } from "../sync";
-import type { LocalRoom, RoomRow, Sync } from "../sync";
+import type { RoomRow, Sync } from "../sync";
 import type { ReadTx, Row, WriteTx } from "../store/types";
 import { applyEvent, createdMessage, storePage } from "./apply";
 import type { MessageRow, Outcome } from "./apply";
+import { LARGE_GAP, PAGE_SIZE, advance, dropRange, hasOlder, lowerStart, openRange } from "./range";
 
 type Room = components["schemas"]["Room"];
 
@@ -42,10 +45,6 @@ type Room = components["schemas"]["Room"];
 export const BUFFER_LIMIT = 500;
 /** How long a gap may stay open before it is replayed. */
 export const BUFFER_WAIT_MS = 500;
-/** A gap of more events than this is not replayed: the room's cache is dropped and its newest page loaded. */
-export const LARGE_GAP = 1000;
-/** The newest page of the first-open path (`GET /history`, `limit`). */
-export const FIRST_PAGE_SIZE = 50;
 /** The most `GET /events` allows per page; 1,000 events are 10 pages. */
 const REPLAY_PAGE_SIZE = 100;
 /** A job that finds the room changed under it starts over this many times in a row, then gives up until the next trigger. */
@@ -64,6 +63,23 @@ interface Job {
   force: boolean;
 }
 
+/** What `loadOlder` resolves to: how many messages the page held, and whether older ones remain. */
+export interface LoadOlderResult {
+  loaded: number;
+  hasOlder: boolean;
+}
+
+/** A `loadOlder` that is on its way. */
+interface OlderLoad {
+  abort: AbortController;
+  /**
+   * Events that updated nothing because their message is not cached yet: the page may hold it,
+   * with a state older than these events. They are applied again over the page, in order.
+   */
+  skipped: RoomEvent[];
+  result: Promise<LoadOlderResult>;
+}
+
 interface RoomTimeline {
   roomId: string;
   /** Views mounted through `mount()`. */
@@ -80,6 +96,7 @@ interface RoomTimeline {
   gapTimer?: unknown;
   idleTimer?: unknown;
   job?: Job;
+  older?: OlderLoad;
   /** Store work of this room, one item at a time. It never holds a network call. */
   chain: Promise<void>;
 }
@@ -95,7 +112,7 @@ type Step =
 
 type PageResult =
   | { status: "stale" | "noroom" | "cancelled" }
-  | { status: "ok"; cursor: number; created: ReceivedMessage[]; unreadable: string[] };
+  | { status: "ok"; cursor: number; created: ReceivedMessage[]; unreadable: string[]; missing: RoomEvent[] };
 
 type OpenResult = { status: "cancelled" | "stale" | "done"; messages?: MessageRow[] };
 
@@ -136,18 +153,7 @@ function readHistoryPage(body: unknown): { data: unknown[]; hasMore: boolean } |
   return { data: body["data"] as unknown[], hasMore: body["has_more"] };
 }
 
-// ── The cursor ────────────────────────────────────────────────────────────────────────────────
-
-/** Event or page number `sequence` was applied: the cursor moves up to it; it never moves down. */
-function withCursor(local: LocalRoom, sequence: number): LocalRoom {
-  if (local.cursor !== null && sequence <= local.cursor) return local;
-  return { ...local, cursor: sequence };
-}
-
-/** The cursor and the range of a room that has none, so that its next open takes the first-open path. */
-function withoutCursor(local: LocalRoom): LocalRoom {
-  return { ...local, cursor: null, range_start: null, range_end: null };
-}
+// ── Replay errors ─────────────────────────────────────────────────────────────────────────────
 
 /** Whether a failure of a replay is the server saying the cursor is useless: the room is dropped and opened again. */
 function isCursorError(err: unknown): boolean {
@@ -275,6 +281,26 @@ export class Timelines implements Service {
     if (t !== undefined) this.startCatchUp(t, false);
   }
 
+  /**
+   * `useMessages().loadOlder()`: pages `GET /history?before_sequence=<range_start>`, stores the
+   * page and lowers `range_start` to its oldest message. `hasOlder` stays true until a page reports
+   * there is no more. Two calls at once share one request. A load that finds the range changed
+   * under it (a drop, a removal) or is cancelled (stop, reset) stores nothing.
+   */
+  loadOlder(roomId: string): Promise<LoadOlderResult> {
+    const ctx = this.ctx;
+    if (ctx === undefined) return Promise.reject(networkError("The client is not running."));
+    const t = this.timelineFor(roomId);
+    if (t.older !== undefined) return t.older.result;
+    const load: OlderLoad = { abort: new AbortController(), skipped: [], result: Promise.resolve({ loaded: 0, hasOlder: false }) };
+    t.older = load;
+    load.result = this.runOlder(t, load, ctx).finally(() => {
+      if (t.older === load) delete t.older;
+      if (t.views === 0 && t.idleTimer === undefined) this.scheduleIdle(t);
+    });
+    return load.result;
+  }
+
   // ── Rooms ───────────────────────────────────────────────────────────────────────────────────
 
   private timelineFor(roomId: string): RoomTimeline {
@@ -320,6 +346,8 @@ export class Timelines implements Service {
   /** Cancels the job and forgets what waits in the buffer. */
   private reset(t: RoomTimeline): void {
     this.cancelJob(t);
+    t.older?.abort.abort();
+    delete t.older;
     t.buffer.clear();
     t.overflow = false;
     this.clearTimer(t, "gapTimer");
@@ -475,7 +503,7 @@ export class Timelines implements Service {
       return { kind: waiting ? "gap" : "empty", cursor };
     }
     const applied = await applyEvent(tx, event, row.server);
-    await tx.put("rooms", { ...row, server: applied.server, local: withCursor(row.local, event.sequence) } as unknown as Row);
+    await tx.put("rooms", { ...row, server: applied.server, local: advance(row.local, event.sequence) } as unknown as Row);
     return { kind: "applied", cursor: event.sequence, event, outcome: applied.outcome };
   }
 
@@ -485,6 +513,7 @@ export class Timelines implements Service {
 
   private afterApplied(t: RoomTimeline, event: RoomEvent, outcome: Outcome): void {
     if (outcome === "unreadable") this.log?.warn("an event could not be read; the cursor moved past it", { roomId: t.roomId, type: event.type, sequence: event.sequence });
+    if (outcome === "missing") this.collectMissing(t, [event]);
     if (outcome !== "applied") return;
     const created = createdMessage(event);
     if (created !== undefined) this.receipts.received(t.roomId, created);
@@ -633,10 +662,7 @@ export class Timelines implements Service {
     const outcome = await this.enqueue<PassResult>(t, async () => {
       if (!this.current(t, job)) return "cancelled";
       await ctx.store.write(EVENT_TABLES, async (tx) => {
-        const row = (await tx.get("rooms", t.roomId)) as unknown as RoomRow | undefined;
-        if (row === undefined) return;
-        await tx.deleteRange("messages", null, { prefix: [t.roomId] });
-        await tx.put("rooms", { ...row, local: withoutCursor(row.local) } as unknown as Row);
+        await dropRange(tx, t.roomId);
       });
       this.receipts.forget(t.roomId);
       return "done";
@@ -657,7 +683,7 @@ export class Timelines implements Service {
     const body = await ctx.http.get<unknown>(`/rooms/${encodeURIComponent(t.roomId)}/history`, {
       envelope: true,
       signal: job.abort.signal,
-      query: { limit: FIRST_PAGE_SIZE },
+      query: { limit: PAGE_SIZE },
     });
     if (!this.current(t, job)) return "cancelled";
     const page = readHistoryPage(body);
@@ -670,7 +696,8 @@ export class Timelines implements Service {
         // Another run opened the room (or a sync changed it) since this one looked.
         if (row.local.cursor !== null) return { status: "stale" };
         const stored = await storePage(tx, t.roomId, page.data);
-        await tx.put("rooms", { ...row, local: withCursor(row.local, reply.high_water_sequence) } as unknown as Row);
+        const local = openRange(row.local, reply.high_water_sequence, { oldest: stored.oldest, hasMore: page.hasMore });
+        await tx.put("rooms", { ...row, local } as unknown as Row);
         return { status: "done", messages: stored.messages };
       });
     });
@@ -707,7 +734,9 @@ export class Timelines implements Service {
       const from = cursor;
       const result = await this.enqueue<PageResult>(t, async () => {
         if (!this.current(t, job)) return { status: "cancelled" };
-        return ctx.store.write(EVENT_TABLES, (tx) => this.applyPage(tx, t.roomId, from, page));
+        const applied = await ctx.store.write(EVENT_TABLES, (tx) => this.applyPage(tx, t.roomId, from, page));
+        if (applied.status === "ok") this.collectMissing(t, applied.missing);
+        return applied;
       });
       if (result.status !== "ok") return result.status === "noroom" ? "done" : result.status;
       cursor = result.cursor;
@@ -733,20 +762,22 @@ export class Timelines implements Service {
     let cursor = from;
     const created: ReceivedMessage[] = [];
     const unreadable: string[] = [];
+    const missing: RoomEvent[] = [];
     for (const event of page.events) {
       if (event.sequence <= cursor) continue;
       const applied = await applyEvent(tx, event, server);
       server = applied.server;
       cursor = event.sequence;
       if (applied.outcome === "unreadable") unreadable.push(event.type);
+      if (applied.outcome === "missing") missing.push(event);
       if (applied.outcome === "applied") {
         const message = createdMessage(event);
         if (message !== undefined) created.push(message);
       }
     }
     cursor = Math.max(cursor, page.next);
-    await tx.put("rooms", { ...row, server, local: withCursor(row.local, cursor) } as unknown as Row);
-    return { status: "ok", cursor, created, unreadable };
+    await tx.put("rooms", { ...row, server, local: advance(row.local, cursor) } as unknown as Row);
+    return { status: "ok", cursor, created, unreadable, missing };
   }
 
   /** The newest message of a page or replay was received while the room is open: one delivered receipt for it. */
@@ -757,6 +788,52 @@ export class Timelines implements Service {
       if (newest === undefined || candidate.sequence > newest.sequence) newest = candidate;
     }
     if (newest !== undefined) this.receipts.received(t.roomId, newest);
+  }
+
+  // ── loadOlder ───────────────────────────────────────────────────────────────────────────────
+
+  private collectMissing(t: RoomTimeline, events: readonly RoomEvent[]): void {
+    if (t.older !== undefined) t.older.skipped.push(...events);
+  }
+
+  private async runOlder(t: RoomTimeline, load: OlderLoad, ctx: ClientContext): Promise<LoadOlderResult> {
+    const row = await this.readRoom(t);
+    const start = row?.local.range_start ?? null;
+    // No range (the room is not open) or nothing older: there is nothing to load.
+    if (row === undefined || start === null || !hasOlder(row.local)) return { loaded: 0, hasOlder: false };
+    let body: unknown;
+    try {
+      body = await ctx.http.get<unknown>(`/rooms/${encodeURIComponent(t.roomId)}/history`, {
+        envelope: true,
+        signal: load.abort.signal,
+        query: { before_sequence: start, limit: PAGE_SIZE },
+      });
+    } catch (err) {
+      // Cancelled (stop, reset): nothing is stored and nobody is waiting for an error.
+      if (load.abort.signal.aborted) return { loaded: 0, hasOlder: false };
+      if (toNaradaError(err).code === "room_not_found") await this.markGone(t);
+      throw err;
+    }
+    if (load.abort.signal.aborted) return { loaded: 0, hasOlder: false };
+    const page = readHistoryPage(body);
+    if (page === undefined) throw invalidResponse(200);
+    const result = await this.enqueue<LoadOlderResult>(t, async () => {
+      if (!this.active() || load.abort.signal.aborted) return { loaded: 0, hasOlder: false };
+      // Every event applied up to now has been looked at: the ones that found no row are in `skipped`.
+      const skipped = [...load.skipped];
+      return ctx.store.write<LoadOlderResult>(EVENT_TABLES, async (tx) => {
+        const current = (await tx.get("rooms", t.roomId)) as unknown as RoomRow | undefined;
+        if (current === undefined) return { loaded: 0, hasOlder: false };
+        // The range moved since the page was asked for (dropped, or reopened): this page does not join it.
+        if (current.local.range_start !== start) return { loaded: 0, hasOlder: hasOlder(current.local) };
+        const stored = await storePage(tx, t.roomId, page.data);
+        for (const event of skipped) await applyEvent(tx, event, current.server);
+        const local = lowerStart(current.local, { oldest: stored.oldest, hasMore: page.hasMore });
+        await tx.put("rooms", { ...current, local } as unknown as Row);
+        return { loaded: stored.messages.length, hasOlder: hasOlder(local) };
+      });
+    });
+    return result;
   }
 
   // ── A room that is gone ─────────────────────────────────────────────────────────────────────

@@ -45,6 +45,8 @@ export interface LocalRoom {
   /** The one cached range of messages; both are null when the room has none. */
   range_start: number | null;
   range_end: number | null;
+  /** Whether history older than `range_start` exists: false once a history page said there is no more. Meaningful only with a range. */
+  has_older?: boolean;
   /** 0 or 1: `server.archived`. */
   archived_key: 0 | 1;
   /** `server.last_message_at`, or "". */
