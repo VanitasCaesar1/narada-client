@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    // test/ and the config files are not libraries, so they emit no declarations.
+    "isolatedDeclarations": false
+  },
+  "include": ["src", "test", "tsdown.config.ts", "vitest.config.ts"]
+}

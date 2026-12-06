@@ -1,0 +1,31 @@
+{
+  "name": "@narada/web",
+  "version": "0.0.0",
+  "description": "The Narada web runtime adapter: Dexie over IndexedDB, with tabs, files and upload to follow.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/core": "workspace:*",
+    "dexie": "4.4.7"
+  },
+  "devDependencies": {
+    "@narada/adapter-tests": "workspace:*",
+    "@types/node": "24.19.4",
+    "fake-indexeddb": "6.2.9"
+  }
+}

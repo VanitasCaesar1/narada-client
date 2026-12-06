@@ -39,6 +39,25 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(yaml@2.9.1))
 
+  packages/adapter-tests:
+    dependencies:
+      '@narada/core':
+        specifier: workspace:*
+        version: link:../core
+      vitest:
+        specifier: '>=3'
+        version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(yaml@2.9.1))
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+
+  packages/core:
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+
   packages/protocol:
     devDependencies:
       '@types/node':
@@ -50,6 +69,25 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+
+  packages/web:
+    dependencies:
+      '@narada/core':
+        specifier: workspace:*
+        version: link:../core
+      dexie:
+        specifier: 4.4.7
+        version: 4.4.7
+    devDependencies:
+      '@narada/adapter-tests':
+        specifier: workspace:*
+        version: link:../adapter-tests
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
 
 packages:
 
@@ -681,6 +719,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
+  dexie@4.4.7:
+    resolution: {integrity: sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA==}
+
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
@@ -749,6 +790,10 @@ packages:
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
+
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
 
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
@@ -1946,6 +1991,8 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
+  dexie@4.4.7: {}
+
   dts-resolver@3.0.0: {}
 
   empathic@2.1.0: {}
@@ -2023,6 +2070,8 @@ snapshots:
   esutils@2.0.3: {}
 
   expect-type@1.4.0: {}
+
+  fake-indexeddb@6.2.9: {}
 
   fast-deep-equal@3.1.3: {}
 
