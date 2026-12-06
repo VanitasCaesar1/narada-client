@@ -1,14 +1,15 @@
 // The timeline tests' client: Connection, Channels and Timelines over a fake realtime server and a
 // fake HTTP server that serves one ledger per room (`GET /events`, `GET /history`).
 
+import { vi } from "vitest";
 import { Channels } from "../../src/channels";
 import type { RuntimeAdapter } from "../../src/adapter";
 import type { Service } from "../../src/client";
 import { Connection } from "../../src/connection";
-import { Sync } from "../../src/sync";
+import { SYNC_CURSOR_KEY, Sync } from "../../src/sync";
 import { Timelines } from "../../src/timeline/timeline";
 import type { Row } from "../../src/store/types";
-import { seed, setup } from "../helpers";
+import { USER_ID, failure, reply, seed, setup } from "../helpers";
 import type { Call, Handler, Setup } from "../helpers";
 import { flush } from "../connection-setup";
 import { FakeRealtime, makeAppState } from "../socket-helpers";
@@ -291,6 +292,34 @@ export async function startOnline(r: Rig): Promise<void> {
 /** Lets promise chains, frames and the store work finish. */
 export async function settle(): Promise<void> {
   for (let i = 0; i < 4; i++) await flush();
+}
+
+/**
+ * For a rig with `withSync`: `GET /sync` serves the stored room unchanged, and the returned function
+ * makes the inbox channel crash and join again, with the next sync call told its cursor expired, so
+ * that the run goes through a snapshot (every room's messages, cursor and range dropped, then
+ * `catchUp` for each mounted room). The room channels stay joined: their join replies are not renewed.
+ * Call it before the client starts, so that the first run is an ordinary incremental one.
+ */
+export async function snapshotOnDemand(r: Rig): Promise<() => Promise<void>> {
+  await seed(r, "meta", [{ name: SYNC_CURSOR_KEY, value: "cursor0" }]);
+  let expired = false;
+  r.server.on("GET /sync", (call) => {
+    const withCursor = call.path.includes("cursor=");
+    if (withCursor && expired) {
+      expired = false;
+      return failure(409, "sync_cursor_expired");
+    }
+    const rooms = withCursor ? [] : [makeRoom(ROOM, 3)];
+    return reply(200, { data: { rooms, removals: [], message_hides: [] }, full_resync: !withCursor, next_cursor: withCursor ? "cursor2" : "cursor1", has_more: false });
+  });
+  return async () => {
+    expired = true;
+    r.rt.crashChannel(`inbox:${USER_ID}`);
+    await settle();
+    await vi.advanceTimersByTimeAsync(1000); // phoenix.js joins the closed channel again after 1 s
+    await settle();
+  };
 }
 
 /** Seeds a room with a cursor, a range and cached messages (sequence numbers), before the client starts. */

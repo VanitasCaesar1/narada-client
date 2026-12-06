@@ -145,7 +145,7 @@ export class LiveBus {
       if (t.tables.size === 0) return;
       this.publish({ tables: [...t.tables], roomIds: t.unscoped ? [] : [...t.rooms] });
     };
-    const wrapped: Store & { persisted?: () => Promise<boolean | null> } = {
+    const wrapped: Store & { persisted?: () => Promise<boolean | null | undefined> } = {
       read: (tables, fn) => store.read(tables, fn),
       write: async (tables, fn) => {
         const t: Touched = { tables: new Set(), rooms: new Set(), unscoped: false };
@@ -158,7 +158,7 @@ export class LiveBus {
     };
     const onVersionChange = store.onVersionChange?.bind(store);
     if (onVersionChange !== undefined) wrapped.onVersionChange = onVersionChange;
-    const persisted = (store as { persisted?: () => Promise<boolean | null> }).persisted?.bind(store);
+    const persisted = (store as { persisted?: () => Promise<boolean | null | undefined> }).persisted?.bind(store);
     if (persisted !== undefined) wrapped.persisted = persisted;
     return wrapped;
   }

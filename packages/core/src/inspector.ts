@@ -12,11 +12,11 @@ export interface Inspection {
   rooms: { roomId: string; cursor: number | null; highWater: number; rangeStart: number | null; rangeEnd: number | null }[];
   /** Every outbox entry, with how often it was tried and why it failed last. */
   outbox: { opId: string; roomId: string; kind: string; status: string; attempts: number; lastError?: { code: string; action: string } }[];
-  /** `navigator.storage.persist()`: true or false as the browser answered, null when it is not available (web only). */
+  /** `navigator.storage.persist()`: true or false as the browser answered, null when it is not available, undefined when it has not answered yet (Firefox asks the user) or on a platform without it. */
   storage: { persisted: boolean | null | undefined };
 }
 
-export async function inspect(store: Store & { persisted?: () => Promise<boolean | null> }, connection: ConnectionStatus): Promise<Inspection> {
+export async function inspect(store: Store & { persisted?: () => Promise<boolean | null | undefined> }, connection: ConnectionStatus): Promise<Inspection> {
   const { rooms, outbox } = await store.read(["rooms", "outbox"], async (tx) => ({
     rooms: (await tx.getAll("rooms", null)) as unknown as RoomRow[],
     outbox: (await tx.getAll("outbox", "by_room")) as unknown as OutboxEntry[],

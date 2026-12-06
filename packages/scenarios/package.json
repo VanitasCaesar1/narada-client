@@ -1,0 +1,27 @@
+{
+  "name": "@narada/scenarios",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The correctness scenarios of the Narada client SDK: the runner, the host protocol, the nine checks and the extra scenarios. Test use only.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "dump-fixture": "node scripts/dump-fixture.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/adapter-tests": "workspace:*",
+    "@narada/core": "workspace:*",
+    "@narada/web": "workspace:*",
+    "fake-indexeddb": "6.2.9",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@narada/protocol": "workspace:*",
+    "@narada/test-proxy": "workspace:*",
+    "@narada/tools-server": "workspace:*",
+    "@types/node": "24.19.4",
+    "@types/ws": "8.18.2"
+  }
+}

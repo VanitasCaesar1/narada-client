@@ -11,7 +11,7 @@
 //     of 500 events, starts a replay of `GET /events` from the cursor.
 //   - `catchUp` runs after every room join and after every sync (design step 6). With no cursor it
 //     takes the first-open path (the newest history page, with the cursor at the join reply's
-//     `high_water_sequence`); a gap of at most 1,000 events is replayed; a larger one drops the
+//     `high_water_sequence`, raised to the newest event applied since that join); a gap of at most 1,000 events is replayed; a larger one drops the
 //     room's cached messages first. `cursor_below_floor` and `cursor_after_high_water` drop them too
 //     and reopen the room (the design differs from the protocol's advice on purpose).
 //   - While a job runs, live events only wait in the buffer; the job drains it when it is done.
@@ -106,7 +106,12 @@ interface RoomTimeline {
   /** Releases the room channel acquired by the first view. */
   release?: () => void;
   unsubscribe?: () => void;
-  /** The newest join reply: its `high_water_sequence` is what `catchUp` compares the cursor with. */
+  /**
+   * What `catchUp` compares the cursor with, and what the first-open path sets the cursor to: the
+   * newest join reply's `high_water_sequence`, raised to every sequence number applied since (see
+   * `noteApplied`). A join reply alone goes stale once events apply: a cache drop (a full resync)
+   * after that would reopen the room below events it had already seen.
+   */
   lastReply?: JoinReply;
   /** Live events waiting to be applied, by sequence number (a duplicate replaces itself). */
   buffer: Map<number, RoomEvent>;
@@ -527,6 +532,7 @@ export class Timelines implements Service {
           this.prune(t, step.cursor);
           return t.buffer.size > 0 ? "gap" : "ok";
         case "applied":
+          this.noteApplied(t, step.cursor);
           this.prune(t, step.cursor);
           this.afterApplied(t, step.event, step.outcome);
           break;
@@ -550,6 +556,22 @@ export class Timelines implements Service {
     const message = applied.outcome === "applied" || applied.outcome === "stale" ? createdRow(event) : undefined;
     await this.runHooks(tx, { roomId: t.roomId, cursor: event.sequence, created: message === undefined ? [] : [message] });
     return { kind: "applied", cursor: event.sequence, event, outcome: applied.outcome };
+  }
+
+  /**
+   * The room's events up to `sequence` were applied, so the server's high water is at least that.
+   * The newest join reply is raised to it. A drop of the cache (a full resync) brings the room back
+   * through the first-open path, and the events applied since the join are not coming again: live
+   * events and replay pages only continue above the cursor, and the page it fetches shows them.
+   * A new join reply replaces this (a server that was restored to an older state is still seen).
+   */
+  private noteApplied(t: RoomTimeline, sequence: number): void {
+    if (t.lastReply !== undefined && sequence > t.lastReply.high_water_sequence) t.lastReply = { high_water_sequence: sequence };
+  }
+
+  /** The reply a pass works with: the one the job started with, or the room's newer knowledge of the high water. */
+  private latestReply(t: RoomTimeline, reply: JoinReply): JoinReply {
+    return t.lastReply !== undefined && t.lastReply.high_water_sequence > reply.high_water_sequence ? t.lastReply : reply;
   }
 
   private prune(t: RoomTimeline, cursor: number): void {
@@ -653,8 +675,9 @@ export class Timelines implements Service {
    *  - a gap of at most `LARGE_GAP` events: replay; a larger gap, or a cursor above the reply's high water: drop the cache, then the first-open path;
    *  - a live gap or a full buffer (`force`): replay from the cursor whatever the reply says.
    */
-  private async pass(t: RoomTimeline, job: Job, reply: JoinReply): Promise<PassResult> {
+  private async pass(t: RoomTimeline, job: Job, started: JoinReply): Promise<PassResult> {
     const row = await this.readRoom(t);
+    const reply = this.latestReply(t, started);
     if (!this.current(t, job)) return "cancelled";
     if (row === undefined) {
       // Not synced yet (or removed): the sync that stores it runs `catchUp` again.
@@ -719,12 +742,14 @@ export class Timelines implements Service {
 
   /**
    * The room has no cache: the room channel is already joined, so fetch the newest history page,
-   * store it, and set the cursor to the join reply's `high_water_sequence`. Live events that
-   * arrived meanwhile wait in the buffer and apply on top when the job finishes.
+   * store it, and set the cursor to the join reply's `high_water_sequence` (or the newest sequence
+   * applied since, when the cache was dropped under a room that had been receiving events). Live
+   * events that arrived meanwhile wait in the buffer and apply on top when the job finishes.
    */
-  private async firstOpen(t: RoomTimeline, job: Job, reply: JoinReply): Promise<PassResult> {
+  private async firstOpen(t: RoomTimeline, job: Job, joined: JoinReply): Promise<PassResult> {
     const ctx = this.ctx;
     if (ctx === undefined) return "cancelled";
+    const reply = this.latestReply(t, joined);
     const body = await ctx.http.get<unknown>(`/rooms/${encodeURIComponent(t.roomId)}/history`, {
       envelope: true,
       signal: job.abort.signal,
@@ -786,6 +811,7 @@ export class Timelines implements Service {
       });
       if (result.status !== "ok") return result.status === "noroom" ? "done" : result.status;
       cursor = result.cursor;
+      this.noteApplied(t, cursor);
       this.prune(t, cursor);
       for (const type of result.unreadable) this.log?.warn("an event could not be read; the cursor moved past it", { roomId: t.roomId, type });
       this.receivedNewest(t, result.created);

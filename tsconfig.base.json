@@ -26,6 +26,7 @@
       "@narada/protocol": ["./packages/protocol/src/index.ts"],
       "@narada/core": ["./packages/core/src/index.ts"],
       "@narada/core/adapter": ["./packages/core/src/adapter-api.ts"],
+      "@narada/core/testing": ["./packages/core/src/testing.ts"],
       "@narada/adapter-tests": ["./packages/adapter-tests/src/index.ts"],
       "@narada/adapter-tests/vitest": ["./packages/adapter-tests/src/vitest.ts"],
       "@narada/adapter-tests/plain": ["./packages/adapter-tests/src/plain.ts"],

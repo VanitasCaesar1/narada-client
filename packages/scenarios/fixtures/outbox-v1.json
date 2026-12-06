@@ -1,0 +1,127 @@
+{
+  "meta": [
+    {
+      "name": "device_id",
+      "value": "00000000-0000-4000-8000-0000000000d1"
+    },
+    {
+      "name": "installation_id",
+      "value": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "name": "schema_version",
+      "value": 1
+    },
+    {
+      "name": "server",
+      "value": {
+        "feature_level": 5,
+        "server_version": "test",
+        "features": {
+          "attachments": {
+            "enabled": true
+          }
+        },
+        "limits": {
+          "rate_limits": {
+            "send": 60,
+            "reaction": 60,
+            "upload": 60,
+            "typing": 60,
+            "read": 60,
+            "write": 60,
+            "sync": 60,
+            "socket_ticket": 60,
+            "receipt": 60,
+            "presence": 60
+          },
+          "upload_max_bytes": 1000,
+          "message_body_max": 4000,
+          "message_custom_max_bytes": 1000,
+          "http_body_max_bytes": 100000,
+          "max_room_members": 50,
+          "presence_query_max_user_ids": 100,
+          "history_limit_max": 100,
+          "socket_max_frame_bytes": 65536,
+          "socket_max_channels": 100,
+          "upload_allowed_types": [
+            "*"
+          ]
+        }
+      }
+    },
+    {
+      "name": "user_id",
+      "value": "00000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "rooms": [],
+  "tombstones": [],
+  "messages": [],
+  "hidden_messages": [],
+  "outbox": [
+    {
+      "op_id": "00000000-0000-4000-8000-000000000004",
+      "room_id": "room1",
+      "kind": "send",
+      "depends_on": [],
+      "payload": {
+        "text": "queued-1 (edited)",
+        "type": "text",
+        "custom": {},
+        "reply_to_id": null,
+        "file_ids": []
+      },
+      "status": "queued",
+      "attempts": 1,
+      "server_failures": 1,
+      "next_attempt_at": 1700000012500,
+      "created_at": 1700000002000,
+      "error": {
+        "code": "internal",
+        "action": "retry_backoff",
+        "details": {}
+      }
+    },
+    {
+      "op_id": "00000000-0000-4000-8000-000000000006",
+      "room_id": "room1",
+      "kind": "send",
+      "depends_on": [],
+      "payload": {
+        "text": "queued-2",
+        "type": "text",
+        "custom": {},
+        "reply_to_id": null,
+        "file_ids": []
+      },
+      "status": "queued",
+      "attempts": 0,
+      "server_failures": 0,
+      "next_attempt_at": 0,
+      "created_at": 1700000004000
+    },
+    {
+      "op_id": "00000000-0000-4000-8000-000000000007",
+      "room_id": "room1",
+      "kind": "reaction",
+      "target": {
+        "send_op_id": "00000000-0000-4000-8000-000000000004"
+      },
+      "depends_on": [
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "payload": {
+        "emoji": "👍",
+        "present": true
+      },
+      "status": "queued",
+      "attempts": 0,
+      "server_failures": 0,
+      "next_attempt_at": 0,
+      "created_at": 1700000009000,
+      "target_key": "op:00000000-0000-4000-8000-000000000004"
+    }
+  ],
+  "outbox_files": []
+}
