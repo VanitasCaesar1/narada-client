@@ -1,0 +1,29 @@
+{
+  "name": "@narada/protocol",
+  "version": "0.0.0",
+  "description": "The Narada server contract: pinned OpenAPI files, generated types, error catalog and event union.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "generate": "node scripts/generate.ts",
+    "protocol:update": "node scripts/update.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "openapi-typescript": "7.13.0",
+    "yaml": "2.9.1"
+  }
+}

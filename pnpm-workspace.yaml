@@ -7,3 +7,8 @@ packages:
 # Dependencies allowed to run install scripts (pnpm 10 blocks them by default).
 onlyBuiltDependencies:
   - esbuild
+
+# openapi-typescript declares typescript ^5 as a peer; it works with 6.
+peerDependencyRules:
+  allowedVersions:
+    "openapi-typescript>typescript": "6"

@@ -111,3 +111,35 @@ jobs:
         env:
           DENYLIST: ${{ secrets.DENYLIST }}
         run: scripts/denylist-check
+
+  protocol-drift:
+    name: protocol drift
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Read the pinned server commit
+        id: pin
+        run: echo "commit=$(node -p "require('./packages/protocol/server/server-version.json').commit")" >> "$GITHUB_OUTPUT"
+      # The server repository is public, so no token is needed.
+      - name: Check out the server at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.NARADA_SERVER_REPO }}
+          path: .server
+          ref: ${{ steps.pin.outputs.commit }}
+      - name: Compare the pinned contract files with the server
+        run: |
+          set -eu
+          cmp .server/docs/openapi.yaml packages/protocol/server/openapi.yaml
+          cmp .server/docs/openapi-admin.yaml packages/protocol/server/openapi-admin.yaml
+          cmp .server/docs/protocol/errors.json packages/protocol/server/errors.json
+      - run: pnpm install --frozen-lockfile
+      - name: Regenerate and fail on any diff
+        run: |
+          pnpm --filter @narada/protocol run generate
+          git diff --exit-code -- packages/protocol

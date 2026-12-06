@@ -1,0 +1,359 @@
+[
+  {
+    "code": "invalid_request",
+    "status": 400,
+    "client_action": "fix_request",
+    "message": "The request is malformed.",
+    "meaning": "A parameter or body field is missing, has the wrong type or format, or the channel event is unknown. `details.reason` names the check that failed."
+  },
+  {
+    "code": "unauthorized",
+    "status": 401,
+    "client_action": "reauthenticate",
+    "message": "Missing, invalid or expired credentials.",
+    "meaning": "The bearer token or admin key is absent, malformed, expired or not accepted."
+  },
+  {
+    "code": "forbidden",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "You are not allowed to do this.",
+    "meaning": "The caller may not act on this object, for example editing another member's message or joining another user's `inbox:` or `presence:` topic."
+  },
+  {
+    "code": "not_permitted",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "Your role does not allow this action in this room.",
+    "meaning": "The room policy does not grant the action to the member's role in this kind of room."
+  },
+  {
+    "code": "room_frozen",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "The room is read-only.",
+    "meaning": "The room is frozen, so writes are refused."
+  },
+  {
+    "code": "send_window_closed",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "The sending window of this room has closed.",
+    "meaning": "The room's `send_until` time has passed."
+  },
+  {
+    "code": "send_blocked",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "Sending is blocked for your membership.",
+    "meaning": "The host set `send_blocked` on the membership."
+  },
+  {
+    "code": "edit_window_closed",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "The time allowed for editing this message has passed.",
+    "meaning": "The edit window of the room policy has elapsed."
+  },
+  {
+    "code": "delete_window_closed",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "The time allowed for deleting this message has passed.",
+    "meaning": "The delete window of the room policy has elapsed."
+  },
+  {
+    "code": "account_suspended",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "The account is suspended.",
+    "meaning": "The host suspended the user."
+  },
+  {
+    "code": "device_revoked",
+    "status": 403,
+    "client_action": "reauthenticate",
+    "message": "The device has been revoked.",
+    "meaning": "The device is revoked or unknown. Register the device again with a fresh installation."
+  },
+  {
+    "code": "token_mint_disabled",
+    "status": 403,
+    "client_action": "give_up",
+    "message": "Token minting is disabled.",
+    "meaning": "Admin only. The deployment does not allow `POST /admin/v1/tokens`."
+  },
+  {
+    "code": "not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Not found.",
+    "meaning": "No route or resource matches the request."
+  },
+  {
+    "code": "room_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Room not found.",
+    "meaning": "The room does not exist, or the caller is not an active member of it."
+  },
+  {
+    "code": "user_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "User not found.",
+    "meaning": "No such user."
+  },
+  {
+    "code": "message_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Message not found.",
+    "meaning": "The message does not exist, is not in this room or is not visible to the caller."
+  },
+  {
+    "code": "upload_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Upload not found.",
+    "meaning": "The upload session does not exist or belongs to another user."
+  },
+  {
+    "code": "attachment_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Attachment not found.",
+    "meaning": "The attachment does not exist or the caller may not use it."
+  },
+  {
+    "code": "device_not_found",
+    "status": 404,
+    "client_action": "give_up",
+    "message": "Device not found.",
+    "meaning": "No device of the caller has this installation id."
+  },
+  {
+    "code": "not_acceptable",
+    "status": 406,
+    "client_action": "fix_request",
+    "message": "The server cannot answer in an accepted format.",
+    "meaning": "The `Accept` header excludes JSON."
+  },
+  {
+    "code": "stale_revision",
+    "status": 409,
+    "client_action": "refetch",
+    "message": "The message was changed; fetch its current revision.",
+    "meaning": "`expected_revision` is not the message's current revision. `details.current_revision` holds it."
+  },
+  {
+    "code": "cursor_below_floor",
+    "status": 409,
+    "client_action": "resync",
+    "message": "The cursor is older than the retained history.",
+    "meaning": "The requested sequence is below the floor. `details.floor_sequence` holds the lowest usable value."
+  },
+  {
+    "code": "cursor_after_high_water",
+    "status": 409,
+    "client_action": "resync",
+    "message": "The cursor is beyond the latest sequence.",
+    "meaning": "The requested sequence is above the room's high water. `details.high_water_sequence` holds it."
+  },
+  {
+    "code": "sync_cursor_expired",
+    "status": 409,
+    "client_action": "resync",
+    "message": "The sync cursor can no longer be used.",
+    "meaning": "The sync cursor expired, is below the floor, is above the high water, or was not issued to this user. Start again without a cursor."
+  },
+  {
+    "code": "upload_incomplete",
+    "status": 409,
+    "client_action": "fix_request",
+    "message": "The object has not been uploaded yet.",
+    "meaning": "The storage service does not have the object. Upload it, then complete the session again."
+  },
+  {
+    "code": "upload_invalid_state",
+    "status": 409,
+    "client_action": "refetch",
+    "message": "The upload session cannot be used in its current state.",
+    "meaning": "The session expired, was abandoned, is not completed or is already attached."
+  },
+  {
+    "code": "version_conflict",
+    "status": 409,
+    "client_action": "refetch",
+    "message": "The presence intent was changed elsewhere.",
+    "meaning": "The intent version is not the current one. `details.intent` and `details.intent_version` hold the current values."
+  },
+  {
+    "code": "member_limit",
+    "status": 409,
+    "client_action": "give_up",
+    "message": "The room has reached its member limit.",
+    "meaning": "The room already holds the most members it may have. `details.max_members` holds the limit."
+  },
+  {
+    "code": "last_admin",
+    "status": 409,
+    "client_action": "give_up",
+    "message": "A room needs at least one admin.",
+    "meaning": "The change would leave the group without an admin."
+  },
+  {
+    "code": "direct_members_fixed",
+    "status": 409,
+    "client_action": "give_up",
+    "message": "The members of a direct room cannot be changed.",
+    "meaning": "Direct rooms keep their two members."
+  },
+  {
+    "code": "kind_mismatch",
+    "status": 409,
+    "client_action": "give_up",
+    "message": "The room exists with another kind.",
+    "meaning": "Admin only. The room key is already used by a room of the other kind."
+  },
+  {
+    "code": "user_suspended",
+    "status": 409,
+    "client_action": "give_up",
+    "message": "The user is suspended.",
+    "meaning": "Admin only. The operation needs an active user."
+  },
+  {
+    "code": "payload_too_large",
+    "status": 413,
+    "client_action": "fix_request",
+    "message": "The request body is too large.",
+    "meaning": "The body exceeds the size the server accepts."
+  },
+  {
+    "code": "unsupported_media_type",
+    "status": 415,
+    "client_action": "fix_request",
+    "message": "The request body must be JSON.",
+    "meaning": "A request with a body must send `Content-Type: application/json`."
+  },
+  {
+    "code": "validation_failed",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The request is invalid.",
+    "meaning": "One or more fields failed validation. `details.fields` lists them."
+  },
+  {
+    "code": "operation_conflict",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The same operation id was used for a different request.",
+    "meaning": "An operation id is bound to the request that first used it."
+  },
+  {
+    "code": "message_deleted",
+    "status": 422,
+    "client_action": "refetch",
+    "message": "The message was deleted.",
+    "meaning": "The message is deleted and can no longer change."
+  },
+  {
+    "code": "system_message",
+    "status": 422,
+    "client_action": "give_up",
+    "message": "System messages cannot be changed.",
+    "meaning": "Only messages of type `system`, which the server writes, cannot be edited or deleted."
+  },
+  {
+    "code": "reserved_type",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "This message type is reserved for the server.",
+    "meaning": "Clients may not send messages of type `system`."
+  },
+  {
+    "code": "file_too_large",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The file is larger than the upload limit.",
+    "meaning": "The declared size exceeds the limit. `details.max_bytes` holds it."
+  },
+  {
+    "code": "file_type_not_allowed",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "This file type is not allowed.",
+    "meaning": "The declared content type is not accepted for uploads."
+  },
+  {
+    "code": "invalid_size",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The declared file size is invalid.",
+    "meaning": "The size is missing, not an integer or not positive."
+  },
+  {
+    "code": "invalid_checksum",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The file checksum is invalid.",
+    "meaning": "A checksum is missing or is not a hex digest of the right length."
+  },
+  {
+    "code": "verification_mismatch",
+    "status": 422,
+    "client_action": "fix_request",
+    "message": "The uploaded file does not match its declaration.",
+    "meaning": "The stored object differs in size or content type from the declaration. The session was abandoned."
+  },
+  {
+    "code": "sender_required",
+    "status": 422,
+    "client_action": "give_up",
+    "message": "A sender_subject is required for this message type.",
+    "meaning": "Admin only. Text and custom messages need a sender."
+  },
+  {
+    "code": "sender_not_member",
+    "status": 422,
+    "client_action": "give_up",
+    "message": "The sender is not an active member of the room.",
+    "meaning": "Admin only. The sender must be an active member."
+  },
+  {
+    "code": "rate_limited",
+    "status": 429,
+    "client_action": "retry_after",
+    "message": "Too many requests.",
+    "meaning": "The per-user limit for this action is used up. Wait `details.retry_after` seconds."
+  },
+  {
+    "code": "internal",
+    "status": 500,
+    "client_action": "retry_backoff",
+    "message": "Internal error.",
+    "meaning": "The server failed. Retry with backoff, and report it if it persists."
+  },
+  {
+    "code": "auth_unavailable",
+    "status": 503,
+    "client_action": "retry_backoff",
+    "message": "Authentication is temporarily unavailable.",
+    "meaning": "The server cannot verify tokens right now, or authentication is not configured."
+  },
+  {
+    "code": "storage_unavailable",
+    "status": 503,
+    "client_action": "retry_backoff",
+    "message": "File storage is temporarily unavailable.",
+    "meaning": "The storage service did not answer."
+  },
+  {
+    "code": "storage_not_configured",
+    "status": 503,
+    "client_action": "give_up",
+    "message": "File storage is not configured.",
+    "meaning": "This deployment has no storage service, so uploads and downloads are off."
+  }
+]
