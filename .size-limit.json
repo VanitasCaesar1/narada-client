@@ -17,5 +17,15 @@
       "dexie",
       "@narada/core"
     ]
+  },
+  {
+    "name": "@narada/react",
+    "path": "packages/react/dist/index.mjs",
+    "limit": "5 kB",
+    "gzip": true,
+    "ignore": [
+      "react",
+      "@narada/core"
+    ]
   }
 ]
