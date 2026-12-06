@@ -3,6 +3,7 @@
 
 import { ERROR_CATALOG } from "@narada/protocol";
 import type { ClientAction } from "@narada/protocol";
+import type { BusError } from "./adapter";
 import type { StoreError } from "./store/types";
 
 /**
@@ -24,8 +25,8 @@ export type SdkErrorCode =
 export interface NaradaErrorInit {
   code: string;
   action: ClientAction;
-  message?: string;
-  status?: number;
+  message?: string | undefined;
+  status?: number | undefined;
   details?: unknown;
   /** Seconds, from the `Retry-After` response header. */
   retryAfter?: number;
@@ -190,4 +191,14 @@ export function retryDelaySeconds(error: NaradaError): number | undefined {
 /** Whether the call never got an answer. */
 export function isNetworkError(error: unknown): boolean {
   return error instanceof NaradaError && error.code === "network_error";
+}
+
+/** An error as plain data, for the tab bus (a structured clone of an Error loses its fields). */
+export function toBusError({ code, action, message, status, details }: NaradaError): BusError {
+  return { code, action, message, status, details };
+}
+
+/** The error a `BusError` came from. */
+export function fromBusError(error: BusError): NaradaError {
+  return new NaradaError({ ...error, action: (error.action ?? "give_up") as ClientAction });
 }

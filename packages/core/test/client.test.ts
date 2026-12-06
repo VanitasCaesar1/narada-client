@@ -6,8 +6,9 @@ import { openMemoryStore, probeMemoryStore } from "../src/store/memory";
 import { STORE_SCHEMA, TABLES } from "../src/store/schema";
 import { StoreError } from "../src/store/types";
 import type { StoreSchema } from "../src/store/types";
-import { DEVICE_ID, FakeServer, SERVER, USER_ID, failure, hang, jwt, makeAdapter, metaOf, ok, outboxRow, seed, serverInfo, settle, setup } from "./helpers";
+import { DEVICE_ID, FakeServer, SERVER, USER_ID, failure, hang, jwt, makeAdapter, metaOf, ok, outboxRow, seed, serverInfo, settle, setup, uniqueUser } from "./helpers";
 import type { Setup } from "./helpers";
+import { TabHub } from "./tabs";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -62,7 +63,7 @@ describe("start: the local phase and the network phase", () => {
     await settle();
     expect(s.server.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /server", "PUT /devices/current", "POST /socket-ticket"]);
     expect(s.server.calls.every((c) => c.headers.get("authorization") === `Bearer ${jwt(s.user)}`)).toBe(true);
-    expect(s.server.calls[1]?.body).toEqual({ installation_id: "00000000-0000-4000-8000-000000000002", platform: "web" });
+    expect(s.server.calls[1]?.body).toEqual({ installation_id: "00000000-0000-4000-8000-000000000001", platform: "web" });
     expect(s.server.calls[2]?.body).toEqual({ device_id: DEVICE_ID });
     // no Connection is registered yet, so the state stays connecting after the ticket call
     expect(state(s).state).toBe("connecting");
@@ -400,6 +401,115 @@ describe("unauthorized, suspended and identity", () => {
   });
 });
 
+describe("a service that starts the network phase itself", () => {
+  /** A service with `startsNetwork` that hands its context to the test. */
+  function owner(): { service: Service; ctx: () => ClientContext } {
+    let ctx: ClientContext | undefined;
+    return {
+      service: {
+        startsNetwork: true,
+        start: (c) => void (ctx = c),
+        stop: () => Promise.resolve(),
+      },
+      ctx: () => ctx as ClientContext,
+    };
+  }
+
+  it("the client does not run it until the service asks", async () => {
+    const o = owner();
+    const s = setup({ services: [o.service] });
+    await startAndSettle(s);
+    expect(s.server.calls).toEqual([]);
+    const tickets: string[] = [];
+    o.ctx().onTicket((t) => void tickets.push(t.ticket));
+    o.ctx().startNetwork();
+    await settle();
+    expect(s.server.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /server", "PUT /devices/current", "POST /socket-ticket"]);
+    expect(tickets).toEqual(["ticket-1"]);
+  });
+
+  it("a cancelled run ends: no ticket call, no listener, no retry after a failure", async () => {
+    const o = owner();
+    const s = setup({ services: [o.service] });
+    s.server.on("GET /server", hang);
+    await startAndSettle(s);
+    const tickets: string[] = [];
+    o.ctx().onTicket((t) => void tickets.push(t.ticket));
+    const cancel = o.ctx().startNetwork();
+    await settle();
+    cancel();
+    await settle();
+    expect(s.server.count("POST /socket-ticket")).toBe(0);
+    expect(tickets).toEqual([]);
+    expect(s.timers.pending.size).toBe(0);
+    expect(state(s).state).toBe("connecting"); // the client itself goes on
+  });
+
+  it("a ticket that arrives after the run was cancelled reaches no listener (a fetch that ignores the abort)", async () => {
+    const o = owner();
+    const holder: { fn?: typeof fetch } = {};
+    const s = setup({ services: [o.service], adapter: { fetch: (input, init) => (holder.fn as typeof fetch)(input, init) } });
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    holder.fn = async (input, init) => {
+      if (!String(input).endsWith("/socket-ticket")) return s.server.fetch(input, init);
+      await gate;
+      return s.server.fetch(input, { ...init, signal: null });
+    };
+    await startAndSettle(s);
+    const tickets: string[] = [];
+    o.ctx().onTicket((t) => void tickets.push(t.ticket));
+    const cancel = o.ctx().startNetwork();
+    await settle();
+    cancel();
+    open();
+    await settle();
+    expect(s.server.count("POST /socket-ticket")).toBe(1);
+    expect(tickets).toEqual([]);
+  });
+
+  it("a run cancelled while it waits to retry does not retry", async () => {
+    const o = owner();
+    const s = setup({ services: [o.service] });
+    s.server.on("GET /server", () => failure(503, "server_unavailable"));
+    await startAndSettle(s);
+    const cancel = o.ctx().startNetwork();
+    await settle();
+    expect(state(s).state).toBe("offline");
+    cancel();
+    await settle();
+    expect(s.timers.pending.size).toBe(0);
+    expect(s.server.count("GET /server")).toBe(1);
+  });
+
+  it("a second run can start after the first was cancelled (a tab that leads again)", async () => {
+    const o = owner();
+    const s = setup({ services: [o.service] });
+    await startAndSettle(s);
+    o.ctx().startNetwork()();
+    const tickets: string[] = [];
+    o.ctx().onTicket((t) => void tickets.push(t.ticket));
+    o.ctx().startNetwork();
+    await settle();
+    expect(tickets).toEqual(["ticket-1"]);
+  });
+
+  it("reload() ends the run with the state reload and stops the services", async () => {
+    const events: string[] = [];
+    const o = owner();
+    const s = setup({ services: [service("a", events), o.service] });
+    await startAndSettle(s);
+    o.ctx().reload();
+    await settle();
+    expect(state(s)).toEqual({ state: "reload", reason: "versionchange" });
+    expect(events).toEqual(["start a", "stop a"]);
+    o.ctx().reload(); // a run that has ended: nothing more
+    expect(state(s).state).toBe("reload");
+  });
+});
+
 describe("device_revoked", () => {
   it("confirms with PUT /devices/current and retries the ticket", async () => {
     const s = setup();
@@ -428,6 +538,18 @@ describe("device_revoked", () => {
     expect(s.adapter.mediaCleared).toBe(1);
     expect(s.timers.pending.size).toBe(0);
     expect(s.server.count("DELETE /devices/current")).toBe(0); // the server already knows
+  });
+
+  it("tells the other tabs to close the store before it deletes it, like logout", async () => {
+    const s = setup({ services: [service("a", [])] });
+    await seed(s, "meta", [
+      { name: "device_id", value: "stale-device" },
+      { name: "installation_id", value: "old-install" },
+    ]);
+    s.server.on("POST /socket-ticket", () => failure(403, "device_revoked"));
+    s.server.on("PUT /devices/current", () => failure(403, "device_revoked"));
+    await startAndSettle(s);
+    expect(s.adapter.posted).toMatchObject([{ type: "logout", v: 1 }]);
   });
 
   it("creates a new installation id on the next sign-in after a wipe", async () => {
@@ -478,6 +600,58 @@ describe("logout", () => {
     const s = await started({ services: [service("a", events)] });
     await s.client.logout();
     expect(events).toEqual(["start a", "stop a"]);
+  });
+
+  it("ends in the adapter's deleteStore, which is where the kept files go: after a logout and after a revocation", async () => {
+    const deleted: string[] = [];
+    const s = await started({ adapter: { deleteStore: (name) => (deleted.push(name), Promise.resolve()) } });
+    await seed(s, "outbox_files", [{ file_id: "file1", op_id: "op-1", name: "a.png", type: "image/png", size: 1, kept: { id: "kept1" } }]);
+    await s.client.logout();
+    expect(deleted).toEqual([s.key]);
+    const t = setup({ adapter: { deleteStore: (name) => (deleted.push(name), Promise.resolve()) } });
+    await seed(t, "meta", [
+      { name: "device_id", value: "stale-device" },
+      { name: "installation_id", value: "old-install" },
+    ]);
+    t.server.on("POST /socket-ticket", () => failure(403, "device_revoked"));
+    t.server.on("PUT /devices/current", () => failure(403, "device_revoked"));
+    await startAndSettle(t);
+    expect(deleted).toEqual([s.key, t.key]);
+  });
+
+  it("closes the store in every other tab: they end their run, stop their services and show signed_out", async () => {
+    const hub = new TabHub();
+    const user = uniqueUser();
+    const eventsA: string[] = [];
+    const eventsB: string[] = [];
+    const a = setup({ user, services: [service("a", eventsA)], adapter: { tabs: hub.tab() } });
+    const b = setup({ user, services: [service("b", eventsB)], adapter: { tabs: hub.tab() } });
+    await startAndSettle(a);
+    await startAndSettle(b);
+    await a.client.logout();
+    await settle();
+    expect(state(b)).toEqual({ state: "signed_out", reason: "logged_out" });
+    expect(eventsB).toEqual(["start b", "stop b"]);
+    // the store is closed in the other tab, so the deletion in the first was not blocked by it
+    expect(await probeMemoryStore(a.key)).toBeNull();
+    await expect(b.client.resetLocalData()).rejects.toThrow("started client");
+    await b.client.start(); // a new sign-in opens a new store
+    await settle();
+    expect(state(b).state).toBe("connecting");
+  });
+
+  it("a stopped client keeps its store open, so it hears another tab's logout and closes it", async () => {
+    const hub = new TabHub();
+    const user = uniqueUser();
+    const a = setup({ user, adapter: { tabs: hub.tab() } });
+    const b = setup({ user, adapter: { tabs: hub.tab() } });
+    await startAndSettle(a);
+    await startAndSettle(b);
+    await b.client.stop();
+    await a.client.logout();
+    await settle();
+    expect(state(b)).toEqual({ state: "signed_out", reason: "logged_out" });
+    expect(await probeMemoryStore(a.key)).toBeNull();
   });
 
   it("gives up on the revoke after 5 s, and still wipes", async () => {

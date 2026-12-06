@@ -20,6 +20,7 @@ import { Connection } from "./connection";
 import { Sync } from "./sync";
 import { Timelines } from "./timeline/timeline";
 import { Actions } from "./actions";
+import { Coordinator } from "./coordinator";
 import { identityCodec } from "./codec";
 import type { Codec } from "./codec";
 import { Outbox } from "./outbox/scheduler";
@@ -124,6 +125,8 @@ export interface ClientContext {
   random(): number;
   /** The storage key: the store's name, and the base of the leader lock and the bus channel. */
   readonly storageKey: string;
+  /** The client's connection state (what `useConnection()` shows). */
+  readonly connection: Subscribable<ConnectionStatus>;
   /** The `/server` reply: the cached one until the live one arrives; undefined on a first, offline run. */
   server(): ServerInfo | undefined;
   now(): number;
@@ -144,10 +147,20 @@ export interface ClientContext {
    * failure is thrown for the caller to retry with backoff.
    */
   fetchTicket(): Promise<SocketTicket | undefined>;
+  /**
+   * Runs the network phase (steps 4 to 6, retried with backoff) and calls the `onTicket` listeners
+   * with the ticket. Returns the function that cancels it. The client starts it by itself, except
+   * when a service has `startsNetwork`: that service starts it while its tab leads.
+   */
+  startNetwork(): () => void;
+  /** Ends the run with the state `reload` (a bus message from a newer SDK). */
+  reload(): void;
 }
 
 /** A subsystem. The client starts services in registration order and stops them in reverse. */
 export interface Service {
+  /** The service starts the network phase itself (`ctx.startNetwork`): the Coordinator, which does it only in the leader tab. */
+  readonly startsNetwork?: boolean;
   start(ctx: ClientContext): void;
   stop(): Promise<void>;
   /**
@@ -157,7 +170,12 @@ export interface Service {
   onCacheReset?(phase: "before" | "after"): void | Promise<void>;
 }
 
-/** The services of a client, in registration order. Later groups add the Coordinator (10) and live queries (11). */
+/**
+ * The services of a client, in registration order. The Coordinator owns the ones that only the
+ * leader tab runs (the socket, the sync engine, the uploads and the scheduler). Timelines run in
+ * every tab, so that a follower can load older history; Actions run in every tab too, because a
+ * follower writes its own outbox entries. Group 11 adds the live queries.
+ */
 function createServices(): Service[] {
   const connection = new Connection();
   const channels = new Channels(connection);
@@ -165,7 +183,8 @@ function createServices(): Service[] {
   const timelines = new Timelines(channels, sync);
   const uploads = new Uploads();
   const outbox = new Outbox(timelines, uploads);
-  return [connection, channels, sync, timelines, uploads, outbox, new Actions(outbox)];
+  const coordinator = new Coordinator([connection, channels, sync, uploads, outbox], outbox, timelines);
+  return [coordinator, timelines, new Actions(coordinator.control)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
@@ -179,8 +198,6 @@ export interface ClientInternals {
 
 /** How long `logout()` waits for `DELETE /devices/current`. */
 const REVOKE_TIMEOUT_MS = 5000;
-/** The version of the tab bus messages this SDK sends. */
-const BUS_VERSION = 1;
 
 export function createClient(options: ClientOptions): Client {
   return createClientWith(options, {});
@@ -204,7 +221,6 @@ class ClientImpl implements Client {
   private readonly makeLog: (namespace: string) => Logger;
   private readonly log: Logger;
   private readonly http: Http;
-  private readonly tabId: string;
 
   private status: ConnectionStatus = { state: "stopped" };
   private readonly listeners = new Set<() => void>();
@@ -212,6 +228,7 @@ class ClientImpl implements Client {
 
   private store: Store | undefined;
   private unsubscribeVersion: (() => void) | undefined;
+  private unsubscribeTabs: (() => void) | undefined;
   private installationId = "";
   private serverInfo: ServerInfo | undefined;
 
@@ -238,7 +255,6 @@ class ClientImpl implements Client {
       ...(options.logger === undefined ? {} : { logger: options.logger }),
     });
     this.log = this.makeLog("client");
-    this.tabId = this.adapter.randomUUID();
     const getToken: TokenProvider = (opts) => options.getToken(opts);
     this.http = new Http({
       serverUrl: this.serverUrl,
@@ -362,13 +378,11 @@ class ClientImpl implements Client {
     this.networkAbort = abort;
     this.startServices(generation, abort.signal);
     this.setStatus({ state: "connecting" });
-    this.runNetwork(generation, abort.signal).catch((err: unknown) => {
-      this.log.error("the network phase failed", { error: err });
-    });
   }
 
   /** Steps 1 and 2: open the store (applying the upgrade steps and the rollback rule), read `meta`. */
   private async openLocal(): Promise<void> {
+    this.openTabs();
     if (this.store === undefined) {
       const store = await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA);
       this.store = store;
@@ -376,6 +390,16 @@ class ClientImpl implements Client {
     }
     this.installationId = await ensureInstallationId(this.store, this.adapter);
     this.serverInfo = await loadCachedServerInfo(this.store);
+  }
+
+  /** Gives the tab coordinator the storage key (once), and listens for another tab's `logout`. */
+  private openTabs(): void {
+    const tabs = this.adapter.tabs;
+    if (tabs === undefined || tabs.singleTab) return;
+    tabs.open(this.key);
+    this.unsubscribeTabs ??= tabs.subscribe((msg) => {
+      if (msg.type === "logout") this.onRemoteLogout();
+    });
   }
 
   private startServices(generation: number, signal: AbortSignal): void {
@@ -391,6 +415,7 @@ class ClientImpl implements Client {
       timers: this.timers,
       random: this.random,
       storageKey: this.key,
+      connection: this.connection,
       server: () => this.serverInfo,
       now: () => this.now(),
       isActive: () => this.isCurrent(generation),
@@ -409,6 +434,10 @@ class ClientImpl implements Client {
         };
       },
       fetchTicket: () => this.ticketStep(generation, signal),
+      startNetwork: () => this.startNetwork(generation, signal),
+      reload: () => {
+        if (this.isCurrent(generation)) this.stopRun({ state: "reload", reason: "versionchange" });
+      },
     };
     for (const service of this.services) {
       try {
@@ -418,6 +447,22 @@ class ClientImpl implements Client {
         this.log.error("a service failed to start", { error: err });
       }
     }
+    if (!this.services.some((s) => s.startsNetwork === true)) this.startNetwork(generation, signal);
+  }
+
+  /** Runs the network phase until the returned function cancels it (or the run ends). */
+  private startNetwork(generation: number, runSignal: AbortSignal): () => void {
+    const abort = new AbortController();
+    const cancel = (): void => abort.abort();
+    runSignal.addEventListener("abort", cancel, { once: true });
+    this.runNetwork(generation, abort.signal)
+      .catch((err: unknown) => {
+        this.log.error("the network phase failed", { error: err });
+      })
+      .finally(() => {
+        runSignal.removeEventListener("abort", cancel);
+      });
+    return cancel;
   }
 
   // ── Start: the network phase ────────────────────────────────────────────────────────────────
@@ -430,8 +475,9 @@ class ClientImpl implements Client {
         await this.networkPhase(generation, signal);
         return;
       } catch (err) {
-        // A fatal failure (unauthorized, suspended, user mismatch) has already ended this run.
-        if (!this.isCurrent(generation)) return;
+        // A fatal failure (unauthorized, suspended, user mismatch) has already ended this run; a
+        // cancelled one (the tab lost the leadership) has nothing left to do.
+        if (!this.isCurrent(generation) || signal.aborted) return;
         const error = toNaradaError(err);
         attempt += 1;
         // Every other failure is retried with backoff: the error decides how long to wait (a
@@ -446,7 +492,7 @@ class ClientImpl implements Client {
         });
         this.setStatus({ state: "offline", error });
         await this.sleep(wait, signal);
-        if (!this.isCurrent(generation)) return;
+        if (!this.isCurrent(generation) || signal.aborted) return;
         this.setStatus({ state: "connecting" });
       }
     }
@@ -575,6 +621,29 @@ class ClientImpl implements Client {
     this.stopRun({ state: "reload", reason: "versionchange" });
   }
 
+  /** Another tab ran `logout()` (it deletes the data): this tab ends its run and closes the store so the deletion can go through. */
+  private onRemoteLogout(): void {
+    const started = this.cancelRun({ state: "signed_out", reason: "logged_out" });
+    void this.enqueue(async () => {
+      await this.stopAll(started);
+      await this.closeStore();
+    });
+  }
+
+  private async closeStore(): Promise<void> {
+    const store = this.store;
+    this.unsubscribeVersion?.();
+    this.unsubscribeVersion = undefined;
+    this.store = undefined;
+    this.serverInfo = undefined;
+    this.installationId = "";
+    try {
+      await store?.close();
+    } catch (err) {
+      this.log.warn("the store could not be closed", { error: err });
+    }
+  }
+
   // ── Stop ────────────────────────────────────────────────────────────────────────────────────
 
   private async doStop(): Promise<void> {
@@ -592,6 +661,7 @@ class ClientImpl implements Client {
     const started = this.cancelRun({ state: "signed_out", reason: "device_revoked" });
     void this.enqueue(async () => {
       await this.stopAll(started);
+      this.broadcastLogout();
       const result = await this.wipeLocalData();
       this.log.info("local data deleted after a device revocation", result);
     });
@@ -628,17 +698,8 @@ class ClientImpl implements Client {
       } catch (err) {
         this.log.warn("the tables could not be cleared", { error: err });
       }
-      try {
-        await store.close();
-      } catch (err) {
-        this.log.warn("the store could not be closed", { error: err });
-      }
     }
-    this.unsubscribeVersion?.();
-    this.unsubscribeVersion = undefined;
-    this.store = undefined;
-    this.serverInfo = undefined;
-    this.installationId = "";
+    await this.closeStore();
     try {
       await this.adapter.deleteStore(this.key);
     } catch (err) {
@@ -658,8 +719,18 @@ class ClientImpl implements Client {
     return { wiped, discardedWrites };
   }
 
+  /** Tells the other tabs to close the store before it is deleted (logout, and a revoked device). */
+  private broadcastLogout(): void {
+    try {
+      if (this.adapter.tabs?.singleTab === false) this.adapter.tabs.post({ type: "logout" });
+    } catch (err) {
+      this.log.warn("the logout message could not be sent to the other tabs", { error: err });
+    }
+  }
+
   private async doLogout(): Promise<LogoutResult> {
     await this.stopAll(this.cancelRun());
+    this.openTabs();
 
     // The revoke needs the installation id, which lives in the store: open it if the client never started.
     let store = this.store;
@@ -705,11 +776,7 @@ class ClientImpl implements Client {
       }
     }
 
-    try {
-      this.adapter.tabs?.post({ type: "logout", v: BUS_VERSION, from: this.tabId });
-    } catch (err) {
-      this.log.warn("the logout message could not be sent to the other tabs", { error: err });
-    }
+    this.broadcastLogout();
     const { wiped, discardedWrites } = await this.wipeLocalData();
     this.http.resetToken();
     this.setStatus({ state: "signed_out", reason: "logged_out" });

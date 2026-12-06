@@ -188,9 +188,18 @@ export class Outbox implements Service {
     }
   }
 
+  /** A tab that is not the leader changed the outbox and kicked: stop the calls of entries that are gone (a send deleted while it uploads). */
+  private async dropStale(ctx: ClientContext): Promise<void> {
+    if (this.jobs.size === 0) return;
+    const open = await ctx.store.read(OUTBOX_TABLES, async (tx) => new Set((await unfinishedEntries(tx)).map((e) => e.op_id)));
+    for (const [opId, job] of this.jobs) if (!open.has(opId)) job.abort.abort();
+  }
+
   private async fill(): Promise<void> {
     const ctx = this.ctx;
     if (ctx === undefined) return;
+    await this.dropStale(ctx);
+    if (!this.active) return;
     let wakeAt: number | undefined;
     while (this.active && this.jobs.size < MAX_IN_FLIGHT) {
       const claim = await this.claimNext(ctx);
