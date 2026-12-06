@@ -29,7 +29,8 @@
       "@narada/adapter-tests": ["./packages/adapter-tests/src/index.ts"],
       "@narada/adapter-tests/vitest": ["./packages/adapter-tests/src/vitest.ts"],
       "@narada/adapter-tests/plain": ["./packages/adapter-tests/src/plain.ts"],
-      "@narada/web": ["./packages/web/src/index.ts"]
+      "@narada/web": ["./packages/web/src/index.ts"],
+      "@narada/react": ["./packages/react/src/index.ts"]
     }
   }
 }
