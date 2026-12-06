@@ -23,6 +23,7 @@
     // Packages type-check against each other's sources, so a clean checkout needs no build first.
     // Published consumers resolve the package exports instead.
     "paths": {
+      "@narada/protocol": ["./packages/protocol/src/index.ts"],
       "@narada/core": ["./packages/core/src/index.ts"],
       "@narada/core/adapter": ["./packages/core/src/adapter-api.ts"],
       "@narada/adapter-tests": ["./packages/adapter-tests/src/index.ts"],

@@ -3,8 +3,12 @@
 
 import type { Store, StoreSchema } from "./store/types";
 
+export type Platform = "web" | "ios" | "android";
+
 export interface RuntimeAdapter {
   name: string;
+  /** Sent as `platform` in `PUT /devices/current`. */
+  platform: Platform;
   fetch: typeof fetch;
   /** A class with `(url, protocols)` and browser-style events. */
   WebSocket: WebSocketLike;

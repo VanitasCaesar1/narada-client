@@ -23,6 +23,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@narada/protocol": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "24.19.4"
   }

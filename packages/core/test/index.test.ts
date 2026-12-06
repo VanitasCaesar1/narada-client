@@ -5,7 +5,12 @@ import * as adapterApi from "../src/adapter-api";
 // A new export is a reviewed change (design Goal 3): update the list in the same pull request.
 describe("exports", () => {
   it("@narada/core exports only the public API", () => {
-    expect(Object.keys(api).sort()).toEqual([]);
+    expect(Object.keys(api).sort()).toMatchInlineSnapshot(`
+      [
+        "NaradaError",
+        "createClient",
+      ]
+    `);
   });
 
   it("@narada/core/adapter exports what adapters build on", () => {
