@@ -1,0 +1,68 @@
+name: protocol-weekly
+
+# Compares the pinned contract files with the server's main branch and keeps one open issue
+# while they differ, so the pin does not fall far behind.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # The server repository is public, so no token is needed.
+      - name: Check out the server's main branch
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.NARADA_SERVER_REPO }}
+          ref: main
+          path: .server
+      - name: Compare the pinned contract files
+        id: compare
+        run: |
+          set -eu
+          differ=""
+          while read -r server pinned; do
+            if ! cmp -s ".server/$server" "$pinned"; then differ="$differ $server"; fi
+          done <<'PAIRS'
+          docs/openapi.yaml packages/protocol/server/openapi.yaml
+          docs/openapi-admin.yaml packages/protocol/server/openapi-admin.yaml
+          docs/protocol/errors.json packages/protocol/server/errors.json
+          PAIRS
+          {
+            echo "main=$(git -C .server rev-parse HEAD)"
+            echo "pinned=$(node -p "require('./packages/protocol/server/server-version.json').commit")"
+            echo "differ=${differ# }"
+          } >> "$GITHUB_OUTPUT"
+      - name: Open or update the drift issue
+        if: steps.compare.outputs.differ != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIFFER: ${{ steps.compare.outputs.differ }}
+          MAIN_SHA: ${{ steps.compare.outputs.main }}
+          PINNED_SHA: ${{ steps.compare.outputs.pinned }}
+        run: |
+          set -eu
+          title="Protocol pin is behind the server's main branch"
+          {
+            echo "The contract files pinned in \`packages/protocol/server/\` differ from the server's \`main\`."
+            echo
+            echo "- Pinned commit: \`$PINNED_SHA\`"
+            echo "- Server main: \`$MAIN_SHA\`"
+            echo "- Files that differ: $DIFFER"
+            echo
+            echo "Refresh the pin with \`pnpm protocol:update <commit>\`, then review the generated diff."
+          } > body.md
+          number="$(gh issue list --label protocol-drift --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file body.md
+          else
+            gh label create protocol-drift --description "The pinned server contract is behind main" 2>/dev/null || true
+            gh issue create --title "$title" --label protocol-drift --body-file body.md
+          fi

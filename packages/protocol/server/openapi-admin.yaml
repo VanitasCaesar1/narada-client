@@ -1,0 +1,948 @@
+openapi: 3.1.0
+info:
+  title: Narada admin API
+  version: 0.1.0
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+  description: |
+    The `/admin/v1` host API of a Narada server, for your backend only. Every request sends an
+    admin API key as `Authorization: Bearer <key>`. Never ship the key in a client app. Client
+    SDKs use `openapi.yaml` and never see these operations.
+
+    Every successful response is `{"data": ...}`. Every documented field is always present, and a
+    field without a value is `null`. Timestamps are RFC 3339 UTC with six fractional digits and a
+    trailing `Z`. Users are addressed by their JWT subject, percent-encoded in paths.
+
+    Every failed request is `{"error": {code, message, status, details}}`. The codes an operation
+    can return are listed on its responses; `not_acceptable` and `internal` can come from any of
+    them. The full list is in `docs/protocol/errors.md`.
+servers:
+- url: /
+security:
+- bearerAuth: []
+tags:
+- name: Rooms
+  description: Rooms and their members.
+- name: Messages
+  description: Messages posted by the host.
+- name: Users
+  description: User suspension.
+- name: Tokens
+  description: Development tokens.
+paths:
+  /rooms/by-key/{external_key}:
+    put:
+      operationId: upsertRoomByKey
+      tags:
+      - Rooms
+      summary: Create a room or update the room with this key
+      description: '`external_key` is your own id for the room: 1 to 200 characters of `A-Z a-z 0-9 . _ : -`. It is visible to the room''s members, so use an opaque value. The first request creates the room and needs `kind` and `members`; later requests update only what they send. A `direct` room has exactly two members and they cannot change. A `group` room needs one admin at all times and at most `max_room_members` members. Members are listed by `subject`, and a subject without a user is created.'
+      parameters:
+      - name: external_key
+        in: path
+        required: true
+        description: The host's key for the room.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertRoomRequest'
+      responses:
+        '200':
+          description: The room existed and was updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RoomAdmin'
+        '201':
+          description: The room was created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RoomAdmin'
+        '400':
+          description: 'Errors: `invalid_request`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Errors: `kind_mismatch`, `direct_members_fixed`, `member_limit`, `last_admin`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 'Errors: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: 'Errors: `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /rooms/{room_id}/members/{subject}:
+    put:
+      operationId: putRoomMember
+      tags:
+      - Rooms
+      summary: Add a member or change a member
+      description: Adds the user to the room, or updates the member's role, profile or `send_blocked` flag. A new member gets a `membership.joined` event. Changing a profile writes `membership.profile_updated`; changing the role writes `membership.updated`.
+      parameters:
+      - $ref: '#/components/parameters/RoomId'
+      - $ref: '#/components/parameters/Subject'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutMemberRequest'
+      responses:
+        '200':
+          description: The member existed and was updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminMember'
+        '201':
+          description: The member was added.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminMember'
+        '400':
+          description: 'Errors: `invalid_request`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Errors: `room_not_found`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Errors: `direct_members_fixed`, `member_limit`, `last_admin`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 'Errors: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: 'Errors: `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: removeRoomMemberByHost
+      tags:
+      - Rooms
+      summary: Remove a member
+      description: Ends the user's membership. The room gets one `membership.left` event with cause `removed_by_host` and the optional `reason`. A user who exists but is not a member is a success.
+      parameters:
+      - $ref: '#/components/parameters/RoomId'
+      - $ref: '#/components/parameters/Subject'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveMemberRequest'
+      responses:
+        '204':
+          description: The member is removed, or was not a member.
+        '400':
+          description: 'Errors: `invalid_request`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Errors: `room_not_found`, `user_not_found`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Errors: `direct_members_fixed`, `last_admin`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 'Errors: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: 'Errors: `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /rooms/{room_id}/messages:
+    post:
+      operationId: createRoomMessage
+      tags:
+      - Messages
+      summary: Post a message into a room
+      description: '`client_message_id` is required and makes the request idempotent: a repeat answers 200 with the same message, and reusing the id for a different request is `operation_conflict`. A `system` message (the default) is sent by the system user and cannot be edited or deleted. A `text` or `custom` message needs `sender_subject`, an active member of the room, and belongs to that member.'
+      parameters:
+      - $ref: '#/components/parameters/RoomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMessageRequest'
+      responses:
+        '200':
+          description: The request repeated an earlier one; this is the same message.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Message'
+        '201':
+          description: The message was created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Message'
+        '400':
+          description: 'Errors: `invalid_request`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Errors: `room_not_found`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 'Errors: `user_suspended`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 'Errors: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: 'Errors: `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `operation_conflict`, `sender_required`, `sender_not_member`, `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /users/{subject}/suspend:
+    post:
+      operationId: suspendUser
+      tags:
+      - Users
+      summary: Suspend a user
+      description: A suspended user cannot call the client API or open a socket. Open sockets are closed. The user is created if it does not exist yet.
+      parameters:
+      - $ref: '#/components/parameters/Subject'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UserStatus'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /users/{subject}/unsuspend:
+    post:
+      operationId: unsuspendUser
+      tags:
+      - Users
+      summary: Lift a user's suspension
+      description: The user can sign in again.
+      parameters:
+      - $ref: '#/components/parameters/Subject'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UserStatus'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 'Errors: `user_not_found`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /tokens:
+    post:
+      operationId: mintToken
+      tags:
+      - Tokens
+      summary: Mint a user token (development)
+      description: Signs an HS256 user token for `subject`. It works only in `hs256` mode with `NARADA_ADMIN_TOKEN_MINT=true`. Use it for development and tests, not as your sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MintTokenRequest'
+      responses:
+        '201':
+          description: The token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TokenResult'
+        '400':
+          description: 'Errors: `invalid_request`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 'Errors: `unauthorized`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 'Errors: `token_mint_disabled`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 'Errors: `payload_too_large`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: 'Errors: `unsupported_media_type`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 'Errors: `validation_failed`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    AdminMember:
+      type: object
+      description: "A room member as the admin API returns it: the client `Member` object plus `send_blocked`."
+      required: [user_id, subject, role, display_name, avatar_url, generation, joined_sequence, left_sequence, history_start_sequence, send_blocked]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+          description: "The host's id for the user."
+        role:
+          anyOf:
+            - enum: [admin, member]
+            - type: string
+        display_name:
+          type: [string, "null"]
+        avatar_url:
+          type: [string, "null"]
+        generation:
+          type: integer
+          format: int64
+          minimum: 1
+        joined_sequence:
+          type: integer
+          format: int64
+          minimum: 0
+        left_sequence:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+        history_start_sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        send_blocked:
+          type: boolean
+    Error:
+      type: object
+      description: 'The error object of every failed HTTP request (wrapped as `{error: <Error>}`) and channel reply. `code` is open: handle an unknown code by `status`.'
+      required:
+      - code
+      - message
+      - status
+      - details
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        status:
+          type: integer
+          format: int64
+        details:
+          $ref: '#/components/schemas/ErrorDetails'
+    ErrorDetails:
+      type: object
+      description: Optional diagnostic and recovery values. Every key is optional, and unknown keys must be ignored.
+      properties:
+        reason:
+          type: string
+          description: A diagnostic. Do not branch on it.
+        fields:
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - code
+            - message
+            - limit
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+              limit:
+                type:
+                - integer
+                - 'null'
+                format: int64
+        current_revision:
+          type: integer
+          format: int64
+        floor_sequence:
+          type: integer
+          format: int64
+        high_water_sequence:
+          type: integer
+          format: int64
+        max_members:
+          type: integer
+          format: int64
+        max_bytes:
+          type: integer
+          format: int64
+        retry_after:
+          type: integer
+          format: int64
+        intent:
+          type: string
+        intent_version:
+          type: integer
+          format: int64
+    Receipt:
+      type: object
+      description: One member's delivery and read time for one message.
+      required:
+      - room_id
+      - message_id
+      - user_id
+      - delivered_at
+      - read_at
+      properties:
+        room_id:
+          type: string
+          format: uuid
+        message_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        delivered_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        read_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+    Message:
+      type: object
+      description: A message with its reaction and receipt aggregates.
+      required:
+      - id
+      - room_id
+      - sender_id
+      - body
+      - type
+      - custom
+      - silent
+      - client_message_id
+      - reply_to_id
+      - edited_at
+      - deleted_at
+      - sequence
+      - revision
+      - last_event_sequence
+      - created_at
+      - reactions
+      - receipts
+      properties:
+        id:
+          type: string
+          format: uuid
+        room_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+        body:
+          type:
+          - string
+          - 'null'
+        type:
+          anyOf:
+          - enum:
+            - text
+            - system
+            - custom
+            - attachment
+            - image
+            - file
+            - audio
+          - type: string
+        custom:
+          type: object
+        silent:
+          type: boolean
+        client_message_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        reply_to_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        edited_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        deleted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        last_event_sequence:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        reactions:
+          type: array
+          items:
+            type: object
+            required:
+            - user_id
+            - emoji
+            properties:
+              user_id:
+                type: string
+                format: uuid
+              emoji:
+                type: string
+        receipts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Receipt'
+    ErrorResponse:
+      type: object
+      description: The body of every failed HTTP request.
+      required:
+      - error
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+    RoomAdmin:
+      type: object
+      description: A room with its active members, as the admin API returns it.
+      required:
+      - id
+      - external_key
+      - kind
+      - name
+      - frozen
+      - send_until
+      - created_at
+      - members
+      properties:
+        id:
+          type: string
+          format: uuid
+        external_key:
+          type:
+          - string
+          - 'null'
+        kind:
+          anyOf:
+          - enum:
+            - direct
+            - group
+          - type: string
+        name:
+          type:
+          - string
+          - 'null'
+        frozen:
+          type: boolean
+        send_until:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+          description: After this time the room is read-only. Null means no limit.
+        created_at:
+          type: string
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminMember'
+    UpsertRoomRequest:
+      type: object
+      description: The body of `PUT /rooms/by-key/{external_key}`.
+      properties:
+        kind:
+          type: string
+          enum:
+          - direct
+          - group
+          description: Required to create the room; if given later it must match.
+        name:
+          type: string
+        frozen:
+          type: boolean
+        send_until:
+          type: string
+          format: date-time
+        members:
+          type: array
+          items:
+            type: object
+            description: A member to add or update.
+            properties:
+              subject:
+                type: string
+                minLength: 1
+                maxLength: 255
+              role:
+                type: string
+                enum:
+                - admin
+                - member
+              display_name:
+                type: string
+                description: 1 to 100 characters.
+              avatar_url:
+                type: string
+                description: An http or https URL of at most 2048 characters.
+              send_blocked:
+                type: boolean
+                description: Blocks the member from sending. It reaches clients only as `send_blocked` errors.
+            required:
+            - subject
+    PutMemberRequest:
+      type: object
+      description: The body of `PUT /rooms/{room_id}/members/{subject}`.
+      properties:
+        role:
+          type: string
+          enum:
+          - admin
+          - member
+        display_name:
+          type: string
+          description: 1 to 100 characters.
+        avatar_url:
+          type: string
+          description: An http or https URL of at most 2048 characters.
+        send_blocked:
+          type: boolean
+          description: Blocks the member from sending. It reaches clients only as `send_blocked` errors.
+    RemoveMemberRequest:
+      type: object
+      description: The body of `DELETE /rooms/{room_id}/members/{subject}`.
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Kept in the `membership.left` event as `reason`.
+    CreateMessageRequest:
+      type: object
+      description: The body of `POST /rooms/{room_id}/messages`.
+      properties:
+        client_message_id:
+          type: string
+          format: uuid
+          description: Chosen by the host. It makes the request idempotent.
+        type:
+          type: string
+          enum:
+          - system
+          - text
+          - custom
+          default: system
+        body:
+          type: string
+        custom:
+          type: object
+          default: {}
+        silent:
+          type: boolean
+          description: Defaults to true for `system` messages and false otherwise.
+        sender_subject:
+          type: string
+          description: Required for `text` and `custom`.
+      required:
+      - client_message_id
+    UserStatus:
+      type: object
+      description: A user and whether it may sign in.
+      required:
+      - user_id
+      - subject
+      - status
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+        status:
+          anyOf:
+          - enum:
+            - active
+            - suspended
+          - type: string
+    MintTokenRequest:
+      type: object
+      description: The body of `POST /tokens`.
+      properties:
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 255
+        ttl_seconds:
+          type: integer
+          format: int64
+          minimum: 60
+          maximum: 86400
+          default: 3600
+        name:
+          type: string
+          maxLength: 100
+        picture:
+          type: string
+          maxLength: 2048
+      required:
+      - subject
+    TokenResult:
+      type: object
+      description: A minted token.
+      required:
+      - token
+      - token_type
+      - expires_at
+      - user_id
+      - subject
+      properties:
+        token:
+          type: string
+        token_type:
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$
+        user_id:
+          type: string
+          format: uuid
+        subject:
+          type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An admin API key. See the README for how to create one.
+  parameters:
+    RoomId:
+      name: room_id
+      in: path
+      required: true
+      description: The room's id, as returned by `upsertRoomByKey`.
+      schema:
+        type: string
+        format: uuid
+    Subject:
+      name: subject
+      in: path
+      required: true
+      description: The user's JWT subject, percent-encoded (`auth0|abc` is `auth0%7Cabc`).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255

@@ -16,6 +16,7 @@
     "size": "node scripts/run-size-limit.ts",
     "hygiene": "bash scripts/check-hygiene",
     "denylist": "bash scripts/denylist-check",
+    "protocol:update": "pnpm --filter @narada/protocol run protocol:update",
     "release": "pnpm build && changeset publish"
   },
   "devDependencies": {
