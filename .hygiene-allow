@@ -1,0 +1,2 @@
+# Allowed exceptions for scripts/check-hygiene: path<TAB>regex<TAB>reason, one per line.
+# A line starting with # is skipped. This repository has none yet.
