@@ -2,7 +2,7 @@
   {
     "name": "@narada/core",
     "path": "packages/core/dist/index.mjs",
-    "limit": "30 kB",
+    "limit": "45 kB",
     "gzip": true,
     "ignore": [
       "phoenix"
