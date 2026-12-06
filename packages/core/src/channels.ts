@@ -50,6 +50,20 @@ export interface RoomHandlers {
 
 type Listener = { event: string; cb: (payload: unknown) => void; ref?: number };
 
+/** A listener of one event on every room channel (`onRoomEvent`); `refs` holds its binding on each channel. */
+interface RoomListener {
+  event: string;
+  cb: (roomId: string, payload: unknown) => void;
+  refs: WeakMap<Channel, number>;
+}
+
+/** What the presence channel's join takes besides `activity`, and who hears its reply (presence.ts). */
+export interface PresenceJoin {
+  /** More join params (`user_ids`), read at every join and rejoin. */
+  params(): object;
+  onJoined(reply: unknown): void;
+}
+
 interface RoomEntry {
   roomId: string;
   views: number;
@@ -99,6 +113,8 @@ export class Channels implements Service {
   private presence: Fixed | undefined;
   private readonly rooms = new Map<string, RoomEntry>();
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly roomListeners = new Set<RoomListener>();
+  private presenceJoin: PresenceJoin | undefined;
   private mountCounter = 0;
   private unsubscribers: (() => void)[] = [];
 
@@ -237,6 +253,32 @@ export class Channels implements Service {
     });
   }
 
+  /**
+   * Calls `cb(roomId, payload)` for every `event` on every room channel, those joined now and
+   * those joined later (typing and the live messages, for presence.ts). Returns the unsubscribe function.
+   */
+  onRoomEvent(event: string, cb: (roomId: string, payload: unknown) => void): () => void {
+    const listener: RoomListener = { event, cb, refs: new WeakMap() };
+    this.roomListeners.add(listener);
+    for (const entry of this.rooms.values()) if (entry.channel !== undefined) this.attachRoomListener(listener, entry.roomId, entry.channel);
+    return () => {
+      this.roomListeners.delete(listener);
+      for (const entry of this.rooms.values()) {
+        const ref = entry.channel === undefined ? undefined : listener.refs.get(entry.channel);
+        if (entry.channel !== undefined && ref !== undefined) entry.channel.off(event, ref);
+      }
+    };
+  }
+
+  /** Sets (or, with undefined, removes) what the presence channel's join sends and who hears its reply. */
+  setPresenceJoin(join: PresenceJoin | undefined): void {
+    this.presenceJoin = join;
+  }
+
+  private attachRoomListener(listener: RoomListener, roomId: string, channel: Channel): void {
+    listener.refs.set(channel, channel.on(listener.event, (payload: unknown) => listener.cb(roomId, payload)));
+  }
+
   // ── Binding to a socket ─────────────────────────────────────────────────────────────────────
 
   /** Called before every connect. Creates the channels the first time, and again for a new socket or user. */
@@ -246,7 +288,7 @@ export class Channels implements Service {
     this.socket = socket;
     this.userId = userId;
     this.inbox = this.joinFixed(socket, "inbox", `inbox:${userId}`, {});
-    this.presence = this.joinFixed(socket, "presence", `presence:${userId}`, () => ({ activity: this.activity() }));
+    this.presence = this.joinFixed(socket, "presence", `presence:${userId}`, () => ({ ...this.presenceJoin?.params(), activity: this.activity() }));
     for (const entry of this.rooms.values()) {
       this.clearEntryTimers(entry);
       if (entry.views === 0) this.rooms.delete(entry.roomId);
@@ -289,8 +331,9 @@ export class Channels implements Service {
     });
     channel
       .join()
-      .receive("ok", () => {
+      .receive("ok", (reply) => {
         if (kind === "inbox") this.connection.reportInbox(true);
+        else this.callSafely(() => this.presenceJoin?.onJoined(reply));
       })
       .receive("error", (response) => {
         const error = replyError(response);
@@ -365,6 +408,7 @@ export class Channels implements Service {
     entry.channel = channel;
     entry.status = "joining";
     this.attachListeners({ kind: "room", roomId: entry.roomId }, channel);
+    for (const listener of this.roomListeners) this.attachRoomListener(listener, entry.roomId, channel);
     channel.onError(() => {
       if (entry.channel === channel && entry.status === "joined") entry.status = "joining"; // phoenix.js rejoins when the socket opens
     });

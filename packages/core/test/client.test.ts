@@ -549,7 +549,8 @@ describe("device_revoked", () => {
     s.server.on("POST /socket-ticket", () => failure(403, "device_revoked"));
     s.server.on("PUT /devices/current", () => failure(403, "device_revoked"));
     await startAndSettle(s);
-    expect(s.adapter.posted).toMatchObject([{ type: "logout", v: 1 }]);
+    // The store's own `changed` notices go to the other tabs too; only the logout is of interest here.
+    expect(s.adapter.posted.filter((m) => m.type !== "changed")).toMatchObject([{ type: "logout", v: 1 }]);
   });
 
   it("creates a new installation id on the next sign-in after a wipe", async () => {
@@ -591,8 +592,9 @@ describe("logout", () => {
     expect(del?.body).toEqual({ installation_id: installationId });
     expect(await probeMemoryStore(s.key)).toBeNull();
     expect(s.adapter.mediaCleared).toBe(1);
-    expect(s.adapter.posted).toMatchObject([{ type: "logout", v: 1 }]);
-    expect(typeof s.adapter.posted[0]?.from).toBe("string");
+    // The store's own `changed` notices go to the other tabs too; only the logout is of interest here.
+    expect(s.adapter.posted.filter((m) => m.type !== "changed")).toMatchObject([{ type: "logout", v: 1 }]);
+    expect(typeof s.adapter.posted.find((m) => m.type === "logout")?.from).toBe("string");
   });
 
   it("stops the services first", async () => {
