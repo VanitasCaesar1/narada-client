@@ -1,0 +1,961 @@
+/*
+ * @narada/ui-web: the styles of the kit. Import once: import "@narada/ui-web/styles.css".
+ *
+ * Values come from the tokens NaradaThemeProvider sets on its wrapper (--narada-*-light and
+ * --narada-*-dark for colors, --narada-radius-*, --narada-space-*, --narada-body-*, --narada-t-*).
+ * Nothing here is a design decision of its own: change a token, not this file.
+ */
+
+/* ── Tokens ─────────────────────────────────────────────────────────────────────────────── */
+
+.narada-root {
+  /* One color value per token: the light or the dark one, from the color scheme. */
+  color-scheme: light dark;
+  --narada-background: light-dark(var(--narada-background-light), var(--narada-background-dark));
+  --narada-surface: light-dark(var(--narada-surface-light), var(--narada-surface-dark));
+  --narada-text: light-dark(var(--narada-text-light), var(--narada-text-dark));
+  --narada-textMuted: light-dark(var(--narada-textMuted-light), var(--narada-textMuted-dark));
+  --narada-border: light-dark(var(--narada-border-light), var(--narada-border-dark));
+  --narada-accent: light-dark(var(--narada-accent-light), var(--narada-accent-dark));
+  --narada-onAccent: light-dark(var(--narada-onAccent-light), var(--narada-onAccent-dark));
+  --narada-bubbleMine: light-dark(var(--narada-bubbleMine-light), var(--narada-bubbleMine-dark));
+  --narada-onBubbleMine: light-dark(var(--narada-onBubbleMine-light), var(--narada-onBubbleMine-dark));
+  --narada-bubbleTheirs: light-dark(var(--narada-bubbleTheirs-light), var(--narada-bubbleTheirs-dark));
+  --narada-onBubbleTheirs: light-dark(var(--narada-onBubbleTheirs-light), var(--narada-onBubbleTheirs-dark));
+  --narada-danger: light-dark(var(--narada-danger-light), var(--narada-danger-dark));
+
+  /* Motion. The provider sets --narada-t-*; these are what the rules below read, so that reduced motion can change them. */
+  --narada-distance: var(--narada-t-distance);
+  --narada-scale: 0.98;
+  --narada-enter-ease: var(--narada-t-ease-out);
+  --narada-exit-ease: var(--narada-t-ease-in);
+
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--narada-background);
+  color: var(--narada-text);
+  font-family: var(--narada-font-family);
+  font-size: var(--narada-body-size);
+  line-height: var(--narada-body-line);
+  font-weight: var(--narada-body-weight);
+}
+
+.narada-root[data-narada-scheme="light"] {
+  color-scheme: light;
+}
+
+.narada-root[data-narada-scheme="dark"] {
+  color-scheme: dark;
+}
+
+/* With reduced motion a slide becomes a fade: nothing travels or scales. */
+@media (prefers-reduced-motion: reduce) {
+  .narada-root {
+    --narada-distance: 0px;
+    --narada-scale: 1;
+    --narada-enter-ease: var(--narada-t-ease-fade);
+  }
+
+  .narada-sheet {
+    animation-name: narada-fade-in;
+  }
+
+  .narada-sheet-backdrop[data-state="closing"] .narada-sheet {
+    animation-name: narada-fade-out;
+  }
+}
+
+.narada-root *,
+.narada-root *::before,
+.narada-root *::after {
+  box-sizing: border-box;
+}
+
+.narada-root :focus-visible {
+  outline: 2px solid var(--narada-accent);
+  outline-offset: 2px;
+}
+
+.narada-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.narada-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Motion ─────────────────────────────────────────────────────────────────────────────── */
+
+@keyframes narada-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--narada-distance));
+  }
+}
+
+@keyframes narada-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes narada-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes narada-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--narada-scale));
+  }
+}
+
+@keyframes narada-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--narada-scale));
+  }
+}
+
+@keyframes narada-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes narada-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* A message that arrives after the first page slides up a short way while it fades in. */
+.narada-row-inner[data-enter] {
+  animation: narada-rise-in var(--narada-t-enter) var(--narada-enter-ease) both;
+}
+
+/* ── Screens ────────────────────────────────────────────────────────────────────────────── */
+
+.narada-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.narada-header {
+  padding: var(--narada-space-m) var(--narada-space-l);
+  border-bottom: 1px solid var(--narada-border);
+}
+
+.narada-title {
+  margin: 0;
+  font-size: var(--narada-title-size);
+  line-height: var(--narada-title-line);
+  font-weight: var(--narada-title-weight);
+  text-wrap: balance;
+}
+
+.narada-empty {
+  margin: 0;
+  padding: var(--narada-space-xl) var(--narada-space-l);
+  color: var(--narada-textMuted);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.narada-banner-region:empty {
+  display: none;
+}
+
+.narada-banner {
+  padding: var(--narada-space-s) var(--narada-space-l);
+  background: var(--narada-surface);
+  border-bottom: 1px solid var(--narada-border);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-banner[data-tone="alert"] {
+  background: var(--narada-danger);
+  color: var(--narada-onAccent);
+}
+
+/* ── Virtual lists ──────────────────────────────────────────────────────────────────────── */
+
+.narada-list,
+.narada-inbox-scroll {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The list keeps the position itself: the browser's own scroll anchoring would adjust twice. */
+  overflow-anchor: none;
+}
+
+.narada-list:focus-visible,
+.narada-inbox-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.narada-rows {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.narada-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+/* Shown over the top of the viewport, so it takes no room and moves nothing. */
+.narada-list-older {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 4px;
+  margin-bottom: -4px;
+  background: var(--narada-accent);
+}
+
+.narada-day {
+  padding: var(--narada-space-m) var(--narada-space-l) var(--narada-space-xs);
+  text-align: center;
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Messages ───────────────────────────────────────────────────────────────────────────── */
+
+.narada-message {
+  display: flex;
+  justify-content: flex-start;
+  padding: 2px var(--narada-space-l);
+}
+
+.narada-message[data-mine="true"] {
+  justify-content: flex-end;
+}
+
+.narada-message[data-position="first"],
+.narada-message[data-position="single"] {
+  padding-top: var(--narada-space-s);
+}
+
+.narada-message-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: min(75%, 34rem);
+}
+
+.narada-message[data-mine="true"] .narada-message-column {
+  align-items: flex-end;
+}
+
+.narada-sender {
+  padding: 0 var(--narada-space-s) var(--narada-space-xs);
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-bubble-line {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-xs);
+  max-width: 100%;
+}
+
+.narada-message[data-mine="true"] .narada-bubble-line {
+  flex-direction: row-reverse;
+}
+
+.narada-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: var(--narada-space-xs);
+  min-width: 0;
+  padding: var(--narada-space-s) var(--narada-space-m);
+  background: var(--narada-bubbleTheirs);
+  color: var(--narada-onBubbleTheirs);
+  /* Each corner is the bubble or the bubbleJoined radius, chosen by the component. */
+  border-start-start-radius: var(--narada-corner-top-start, var(--narada-radius-bubble));
+  border-start-end-radius: var(--narada-corner-top-end, var(--narada-radius-bubble));
+  border-end-start-radius: var(--narada-corner-bottom-start, var(--narada-radius-bubble));
+  border-end-end-radius: var(--narada-corner-bottom-end, var(--narada-radius-bubble));
+  overflow-wrap: anywhere;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  user-select: text;
+}
+
+.narada-message[data-mine="true"] .narada-bubble {
+  background: var(--narada-bubbleMine);
+  color: var(--narada-onBubbleMine);
+}
+
+.narada-message[data-status="pending"] .narada-bubble {
+  opacity: 0.7;
+}
+
+.narada-message[data-status="failed"] .narada-bubble {
+  outline: 2px solid var(--narada-danger);
+  outline-offset: -2px;
+}
+
+.narada-text {
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+
+.narada-deleted {
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.narada-quote {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: var(--narada-space-s);
+  border-inline-start: 2px solid currentColor;
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+  opacity: 0.85;
+}
+
+.narada-quote-name {
+  font-weight: 600;
+}
+
+.narada-quote-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.narada-upload {
+  width: 100%;
+  height: 4px;
+}
+
+.narada-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-s);
+  padding: var(--narada-space-xs) var(--narada-space-s) 0;
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-failed {
+  color: var(--narada-danger);
+}
+
+.narada-system {
+  padding: var(--narada-space-s) var(--narada-space-l);
+  text-align: center;
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+  text-wrap: balance;
+}
+
+/* The actions button is for keyboards and mice; a finger long-presses. */
+.narada-more {
+  flex: none;
+  padding: var(--narada-space-xs) var(--narada-space-s);
+  border: 0;
+  border-radius: var(--narada-radius-input);
+  background: none;
+  color: var(--narada-textMuted);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.narada-bubble-line:hover .narada-more,
+.narada-more:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .narada-more:not(:focus-visible) {
+    display: none;
+  }
+}
+
+.narada-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--narada-space-xs);
+  padding-top: var(--narada-space-xs);
+}
+
+.narada-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--narada-space-xs);
+  padding: 2px var(--narada-space-s);
+  border: 1px solid var(--narada-border);
+  border-radius: 999px;
+  background: var(--narada-surface);
+  color: var(--narada-text);
+  font: inherit;
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+  cursor: pointer;
+}
+
+.narada-reaction[aria-pressed="true"] {
+  border-color: var(--narada-accent);
+}
+
+.narada-reaction:active {
+  background: var(--narada-border);
+}
+
+/* ── Attachments ────────────────────────────────────────────────────────────────────────── */
+
+.narada-attachments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  width: min(18rem, 60vw);
+}
+
+.narada-attachments[data-count="one"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.narada-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--narada-radius-bubble) - 6px);
+  background: var(--narada-surface);
+  color: var(--narada-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The box has the picture's shape from the start, so nothing moves when the picture arrives. */
+.narada-tile-content {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.narada-tile[data-loaded="true"] .narada-tile-content {
+  opacity: 1;
+  transition: opacity var(--narada-t-enter) var(--narada-enter-ease);
+}
+
+.narada-tile-media:has(video)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -35% -50%;
+  border-style: solid;
+  border-width: 12px 0 12px 20px;
+  border-color: transparent transparent transparent #fff;
+  filter: drop-shadow(0 0 4px rgb(0 0 0 / 0.5));
+}
+
+.narada-tile-file {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  padding: var(--narada-space-s) var(--narada-space-m);
+}
+
+.narada-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.narada-file-size {
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+/* ── Typing and composer ────────────────────────────────────────────────────────────────── */
+
+.narada-typing {
+  min-height: calc(var(--narada-caption-line) + var(--narada-space-s));
+  padding: 0 var(--narada-space-l) var(--narada-space-xs);
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-composer,
+.narada-composer-closed {
+  padding: var(--narada-space-s) var(--narada-space-l) var(--narada-space-m);
+  border-top: 1px solid var(--narada-border);
+}
+
+.narada-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--narada-space-s);
+}
+
+.narada-composer-closed {
+  color: var(--narada-textMuted);
+  text-align: center;
+}
+
+.narada-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--narada-space-s);
+}
+
+.narada-input {
+  flex: 1;
+  min-width: 0;
+  max-height: calc(var(--narada-body-line) * 6 + var(--narada-space-m));
+  padding: var(--narada-space-s) var(--narada-space-m);
+  border: 1px solid var(--narada-border);
+  border-radius: var(--narada-radius-input);
+  background: var(--narada-surface);
+  color: var(--narada-text);
+  font: inherit;
+  resize: none;
+  overflow-y: auto;
+}
+
+.narada-composer-error {
+  color: var(--narada-danger);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-reply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--narada-space-m);
+  padding-inline-start: var(--narada-space-s);
+  border-inline-start: 2px solid var(--narada-accent);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-reply-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.narada-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--narada-space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.narada-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--narada-space-s);
+  max-width: 100%;
+  padding: var(--narada-space-xs) var(--narada-space-s);
+  border: 1px solid var(--narada-border);
+  border-radius: var(--narada-radius-input);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────────────────────── */
+
+/* A press shows at once: tap feedback is not animated. */
+.narada-button {
+  min-height: 36px;
+  padding: var(--narada-space-xs) var(--narada-space-m);
+  border: 1px solid var(--narada-border);
+  border-radius: var(--narada-radius-input);
+  background: var(--narada-surface);
+  color: var(--narada-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.narada-button:active:not(:disabled) {
+  background: var(--narada-border);
+}
+
+.narada-button-primary {
+  border-color: transparent;
+  background: var(--narada-accent);
+  color: var(--narada-onAccent);
+}
+
+.narada-button-primary:active:not(:disabled) {
+  background: var(--narada-accent);
+  opacity: 0.8;
+}
+
+.narada-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.narada-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--narada-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.narada-link:active {
+  opacity: 0.6;
+}
+
+@media (pointer: coarse) {
+  .narada-button {
+    min-height: 44px;
+  }
+}
+
+/* ── Inbox ──────────────────────────────────────────────────────────────────────────────── */
+
+.narada-room-row {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-m);
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--narada-space-l);
+  border: 0;
+  border-bottom: 1px solid var(--narada-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .narada-room-row:hover {
+    background: var(--narada-surface);
+  }
+}
+
+.narada-room-row:active {
+  background: var(--narada-surface);
+}
+
+.narada-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--narada-radius-avatar);
+  background: var(--narada-surface);
+  color: var(--narada-textMuted);
+  font-weight: 600;
+}
+
+.narada-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.narada-room-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.narada-room-top,
+.narada-room-bottom {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-s);
+}
+
+.narada-room-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.narada-room-time {
+  flex: none;
+  color: var(--narada-textMuted);
+  font-size: var(--narada-caption-size);
+  line-height: var(--narada-caption-line);
+}
+
+.narada-room-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--narada-textMuted);
+}
+
+.narada-room-row[data-unread="true"] .narada-room-preview {
+  color: var(--narada-text);
+}
+
+.narada-badge {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--narada-accent);
+  color: var(--narada-onAccent);
+  font-size: var(--narada-caption-size);
+  line-height: 20px;
+  text-align: center;
+}
+
+.narada-room-row[data-muted="true"] .narada-badge {
+  background: var(--narada-textMuted);
+}
+
+/* ── Loading ────────────────────────────────────────────────────────────────────────────── */
+
+/* Placeholders are still: the design has no idle or looping motion. */
+.narada-skeleton {
+  display: block;
+  background: var(--narada-surface);
+  border-radius: var(--narada-radius-bubble);
+}
+
+.narada-skeleton-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--narada-space-s);
+  padding: var(--narada-space-l);
+}
+
+.narada-skeleton-bubble {
+  height: 36px;
+}
+
+.narada-skeleton-bubble[data-mine="true"] {
+  align-self: flex-end;
+}
+
+.narada-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-m);
+  height: 72px;
+  padding: 0 var(--narada-space-l);
+}
+
+.narada-skeleton-avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--narada-radius-avatar);
+}
+
+.narada-skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--narada-space-s);
+}
+
+.narada-skeleton-line {
+  height: 12px;
+  border-radius: var(--narada-radius-input);
+}
+
+/* ── Dialogs ────────────────────────────────────────────────────────────────────────────── */
+
+/* Dialogs are drawn at the end of <body>, in a wrapper that has the tokens too. */
+.narada-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: auto;
+  background: none;
+  pointer-events: none;
+}
+
+.narada-viewer,
+.narada-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+
+.narada-viewer {
+  display: flex;
+  flex-direction: column;
+  background: rgb(0 0 0 / 0.88);
+  color: #fff;
+  animation: narada-pop-in var(--narada-t-enter) var(--narada-enter-ease) both;
+}
+
+.narada-viewer[data-state="closing"] {
+  animation: narada-pop-out var(--narada-t-exit) var(--narada-exit-ease) both;
+  pointer-events: none;
+}
+
+.narada-viewer .narada-button {
+  background: rgb(255 255 255 / 0.12);
+  border-color: rgb(255 255 255 / 0.24);
+  color: #fff;
+}
+
+.narada-viewer .narada-button:active:not(:disabled) {
+  background: rgb(255 255 255 / 0.28);
+}
+
+.narada-viewer :focus-visible {
+  outline-color: #fff;
+}
+
+.narada-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--narada-space-m);
+  padding: var(--narada-space-m) var(--narada-space-l);
+}
+
+.narada-viewer-caption {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.narada-viewer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--narada-space-m);
+  padding: 0 var(--narada-space-l) var(--narada-space-l);
+}
+
+.narada-viewer-media {
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.narada-viewer-media.narada-skeleton {
+  width: min(60vw, 40rem);
+  height: 40vh;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.narada-viewer-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--narada-space-m);
+}
+
+.narada-viewer-file {
+  color: #fff;
+}
+
+.narada-sheet-backdrop {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.4);
+  animation: narada-fade-in var(--narada-t-enter) var(--narada-enter-ease) both;
+}
+
+.narada-sheet-backdrop[data-state="closing"] {
+  animation: narada-fade-out var(--narada-t-exit) var(--narada-exit-ease) both;
+  pointer-events: none;
+}
+
+.narada-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--narada-space-m);
+  width: min(100%, 28rem);
+  padding: var(--narada-space-l);
+  border-radius: var(--narada-radius-bubble) var(--narada-radius-bubble) 0 0;
+  background: var(--narada-background);
+  color: var(--narada-text);
+  animation: narada-sheet-in var(--narada-t-enter) var(--narada-enter-ease) both;
+}
+
+.narada-sheet-backdrop[data-state="closing"] .narada-sheet {
+  animation: narada-sheet-out var(--narada-t-exit) var(--narada-exit-ease) both;
+}
+
+.narada-sheet-reactions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--narada-space-s);
+}
+
+.narada-sheet-reactions .narada-reaction {
+  font-size: var(--narada-title-size);
+  padding: var(--narada-space-s) var(--narada-space-m);
+}
+
+/* ── Continuous corners where the browser has them ──────────────────────────────────────── */
+
+@supports (corner-shape: squircle) {
+  .narada-bubble,
+  .narada-input,
+  .narada-button,
+  .narada-tile,
+  .narada-sheet {
+    corner-shape: squircle;
+  }
+}
