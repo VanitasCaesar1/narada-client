@@ -4,6 +4,7 @@
 import { vi } from "vitest";
 import type { Mock } from "vitest";
 import type { RuntimeAdapter, TabMessage, WebSocketLike } from "../src/adapter";
+import type { Codec } from "../src/codec";
 import type { ClientInternals, ClientOptions, Service } from "../src/client";
 import { createClientWith } from "../src/client";
 import type { Client } from "../src/client";
@@ -268,6 +269,7 @@ export function setup(
     getToken?: ClientOptions["getToken"];
     adapter?: Partial<RuntimeAdapter>;
     routes?: boolean;
+    codec?: Codec;
   } = {},
 ): Setup {
   const user = opts.user ?? uniqueUser();
@@ -303,6 +305,7 @@ export function setup(
       user,
       getToken,
       adapter,
+      ...(opts.codec === undefined ? {} : { codec: opts.codec }),
       logLevel: "debug",
       logger: (level, namespace, message, fields) => {
         logs.push({ level, namespace, message, fields });

@@ -97,7 +97,7 @@ function isReceipt(value: unknown): value is Message["receipts"][number] {
  * fields are unusable. `reactions` and `receipts` come from the source (`previous` for an event,
  * which carries neither): events change them only through their own types.
  */
-function readMessage(value: unknown, roomId: string, previous?: MessageRow): MessageRow | undefined {
+export function readMessage(value: unknown, roomId: string, previous?: MessageRow): MessageRow | undefined {
   if (!isObject(value)) return undefined;
   const { id, room_id, sender_id, sequence, revision, created_at } = value;
   if (!isId(id) || room_id !== roomId || !isId(sender_id) || !isCount(sequence) || !isCount(revision) || !isId(created_at)) return undefined;
@@ -413,6 +413,11 @@ export async function applyEvent(tx: WriteTx, event: RoomEvent, server: Room): P
     if (id !== undefined && (await isHidden(tx, event.room_id, id))) return result(server, "hidden");
   }
   return handler({ tx, event, server });
+}
+
+/** The whole message of a `message.created` event, as a stored row; undefined for anything else. */
+export function createdRow(event: RoomEvent): MessageRow | undefined {
+  return event.type === "message.created" ? readMessage(event.payload, event.room_id) : undefined;
 }
 
 /** The message a `message.created` event inserted, for the receipts; undefined for anything else. */
