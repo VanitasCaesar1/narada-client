@@ -35,7 +35,7 @@ import type { ReceivedMessage } from "../receipts";
 import { applyRemoval } from "../sync";
 import type { RoomRow, Sync } from "../sync";
 import type { ReadTx, Row, WriteTx } from "../store/types";
-import { applyEvent, createdMessage, storePage } from "./apply";
+import { applyEvent, createdMessage, createdRow, storePage } from "./apply";
 import type { MessageRow, Outcome } from "./apply";
 import { LARGE_GAP, PAGE_SIZE, advance, dropRange, hasOlder, lowerStart, openRange } from "./range";
 
@@ -49,8 +49,11 @@ export const BUFFER_WAIT_MS = 500;
 const REPLAY_PAGE_SIZE = 100;
 /** A job that finds the room changed under it starts over this many times in a row, then gives up until the next trigger. */
 const MAX_RESTARTS = 5;
-/** What a write of a room may touch. */
-const EVENT_TABLES = ["rooms", "messages", "hidden_messages"];
+/**
+ * What a write of a room may touch. `meta` and `outbox` are there for the write hooks: the outbox
+ * completes a send and deletes a finished one in the transaction that moves the cursor.
+ */
+const EVENT_TABLES = ["rooms", "messages", "hidden_messages", "meta", "outbox"];
 
 /** What a room's join reply must carry; the rest is not used in stage 1 (`event_floor_sequence` included). */
 interface JoinReply {
@@ -62,6 +65,22 @@ interface Job {
   /** Replay from the cursor whatever the join reply says (a live gap, a full buffer). */
   force: boolean;
 }
+
+/** What a transaction that moved a room's cursor tells the write hooks. */
+export interface TimelineWrite {
+  roomId: string;
+  /** The room's cursor after this write. */
+  cursor: number;
+  /** The whole messages of the `message.created` events (and first-open page messages) this write saw. */
+  created: MessageRow[];
+}
+
+/**
+ * Called inside the transaction of every event or page that moves a cursor, after the room row is
+ * written (the outbox uses it, see outbox/run.ts). It may read and write `meta` and `outbox`, and
+ * must not await anything but the transaction.
+ */
+export type TimelineWriteHook = (tx: WriteTx, write: TimelineWrite) => Promise<void>;
 
 /** What `loadOlder` resolves to: how many messages the page held, and whether older ones remain. */
 export interface LoadOlderResult {
@@ -167,6 +186,7 @@ export class Timelines implements Service {
   private ctx: ClientContext | undefined;
   private log: Logger | undefined;
   private readonly timelines = new Map<string, RoomTimeline>();
+  private readonly writeHooks = new Set<TimelineWriteHook>();
   private readonly receipts: Receipts;
   private unsubscribeSynced: (() => void) | undefined;
   /** Set around `resetLocalData()`: events and jobs are ignored until the cache is cleared. */
@@ -238,6 +258,29 @@ export class Timelines implements Service {
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Registers a hook that runs inside every transaction that moves a room's cursor (an applied
+   * event, a replay page, the first-open page), so that what it writes commits atomically with the
+   * cursor. A hook that throws is logged and skipped: it never stops the timeline. Returns the
+   * unregister function.
+   */
+  onWrite(hook: TimelineWriteHook): () => void {
+    this.writeHooks.add(hook);
+    return () => {
+      this.writeHooks.delete(hook);
+    };
+  }
+
+  private async runHooks(tx: WriteTx, write: TimelineWrite): Promise<void> {
+    for (const hook of [...this.writeHooks]) {
+      try {
+        await hook(tx, write);
+      } catch (err) {
+        this.log?.error("a timeline write hook failed", { roomId: write.roomId, error: err });
+      }
+    }
+  }
 
   /**
    * A view of the room mounted (`useMessages` and the other room hooks): the room channel is joined
@@ -504,6 +547,8 @@ export class Timelines implements Service {
     }
     const applied = await applyEvent(tx, event, row.server);
     await tx.put("rooms", { ...row, server: applied.server, local: advance(row.local, event.sequence) } as unknown as Row);
+    const message = applied.outcome === "applied" || applied.outcome === "stale" ? createdRow(event) : undefined;
+    await this.runHooks(tx, { roomId: t.roomId, cursor: event.sequence, created: message === undefined ? [] : [message] });
     return { kind: "applied", cursor: event.sequence, event, outcome: applied.outcome };
   }
 
@@ -698,6 +743,7 @@ export class Timelines implements Service {
         const stored = await storePage(tx, t.roomId, page.data);
         const local = openRange(row.local, reply.high_water_sequence, { oldest: stored.oldest, hasMore: page.hasMore });
         await tx.put("rooms", { ...row, local } as unknown as Row);
+        await this.runHooks(tx, { roomId: t.roomId, cursor: reply.high_water_sequence, created: stored.messages });
         return { status: "done", messages: stored.messages };
       });
     });
@@ -761,6 +807,7 @@ export class Timelines implements Service {
     let server: Room = row.server;
     let cursor = from;
     const created: ReceivedMessage[] = [];
+    const rows: MessageRow[] = [];
     const unreadable: string[] = [];
     const missing: RoomEvent[] = [];
     for (const event of page.events) {
@@ -774,9 +821,14 @@ export class Timelines implements Service {
         const message = createdMessage(event);
         if (message !== undefined) created.push(message);
       }
+      if (applied.outcome === "applied" || applied.outcome === "stale") {
+        const whole = createdRow(event);
+        if (whole !== undefined) rows.push(whole);
+      }
     }
     cursor = Math.max(cursor, page.next);
     await tx.put("rooms", { ...row, server, local: advance(row.local, cursor) } as unknown as Row);
+    await this.runHooks(tx, { roomId, cursor, created: rows });
     return { status: "ok", cursor, created, unreadable, missing };
   }
 

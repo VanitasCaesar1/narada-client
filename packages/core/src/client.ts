@@ -19,6 +19,10 @@ import { Channels } from "./channels";
 import { Connection } from "./connection";
 import { Sync } from "./sync";
 import { Timelines } from "./timeline/timeline";
+import { Actions } from "./actions";
+import { identityCodec } from "./codec";
+import type { Codec } from "./codec";
+import { Outbox } from "./outbox/scheduler";
 import { createLogFactory } from "./log";
 import type { LogLevel, LogSink, Logger } from "./log";
 import { getMeta } from "./meta";
@@ -70,6 +74,8 @@ export interface ClientOptions {
   user: string;
   getToken(opts: { forceRefresh: boolean }): Promise<string>;
   adapter: RuntimeAdapter;
+  /** Encodes the text of every outgoing message and decodes every incoming body. Default: the identity codec. */
+  codec?: Codec;
   /** Default "warn". */
   logLevel?: LogLevel;
   /** Replaces the console output. */
@@ -109,6 +115,8 @@ export interface ClientContext {
   /** A logger for a namespace, for example `ctx.log("sync")`. */
   readonly log: (namespace: string) => Logger;
   readonly adapter: RuntimeAdapter;
+  /** The text codec of `ClientOptions.codec` (the identity codec by default). */
+  readonly codec: Codec;
   /** The client's timers (tests replace them). */
   readonly timers: Timers;
   /** The random source of the backoff (tests replace it); returns [0, 1). */
@@ -148,12 +156,14 @@ export interface Service {
   onCacheReset?(phase: "before" | "after"): void | Promise<void>;
 }
 
-/** The services of a client, in registration order. Later groups add Scheduler and actions (9), Coordinator (10) and live queries (11). */
+/** The services of a client, in registration order. Later groups add the Coordinator (10) and live queries (11). */
 function createServices(): Service[] {
   const connection = new Connection();
   const channels = new Channels(connection);
   const sync = new Sync(channels, connection);
-  return [connection, channels, sync, new Timelines(channels, sync)];
+  const timelines = new Timelines(channels, sync);
+  const outbox = new Outbox(timelines);
+  return [connection, channels, sync, timelines, outbox, new Actions(outbox)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
@@ -375,6 +385,7 @@ class ClientImpl implements Client {
       http: this.http,
       log: this.makeLog,
       adapter: this.adapter,
+      codec: this.options.codec ?? identityCodec,
       timers: this.timers,
       random: this.random,
       storageKey: this.key,

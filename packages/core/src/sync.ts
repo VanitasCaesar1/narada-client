@@ -188,7 +188,7 @@ export async function applyRemoval(tx: WriteTx, removal: Removal): Promise<boole
 }
 
 /** A message this user hid, from any device: remembered, and removed from the cache. */
-async function applyHide(tx: WriteTx, hide: Hide): Promise<void> {
+export async function applyHide(tx: WriteTx, hide: Hide): Promise<void> {
   await tx.put("hidden_messages", { room_id: hide.room_id, message_id: hide.message_id });
   const cached = await tx.getAll("messages", "by_id", { lower: hide.message_id, upper: hide.message_id });
   for (const row of cached) await tx.delete("messages", [row["room_id"] as string, row["sequence"] as number]);
