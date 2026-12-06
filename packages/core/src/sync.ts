@@ -85,7 +85,8 @@ export function emptyLocal(server: Pick<Room, "archived" | "last_message_at">): 
 
 // ── Reading what the server sent ──────────────────────────────────────────────────────────────
 
-interface Removal {
+/** A removal: `inbox.removed`, or an entry of `removals`. */
+export interface Removal {
   id: string;
   version: number;
 }
@@ -172,7 +173,7 @@ async function applyRoom(tx: WriteTx, room: Room): Promise<boolean> {
  * (and with it its cached range) is dropped, and the tombstone keeps the highest version seen. A
  * removal older than the stored room is stale (the room came back since) and does nothing.
  */
-async function applyRemoval(tx: WriteTx, removal: Removal): Promise<boolean> {
+export async function applyRemoval(tx: WriteTx, removal: Removal): Promise<boolean> {
   const stored = (await tx.get("rooms", removal.id)) as RoomRow | undefined;
   if (stored !== undefined && removal.version < stored.server.version) return false;
   const tomb = (await tx.get("tombstones", removal.id)) as TombstoneRow | undefined;

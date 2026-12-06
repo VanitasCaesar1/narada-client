@@ -18,6 +18,7 @@ import { checkTicketSubject, recordUserId } from "./identity";
 import { Channels } from "./channels";
 import { Connection } from "./connection";
 import { Sync } from "./sync";
+import { Timelines } from "./timeline/timeline";
 import { createLogFactory } from "./log";
 import type { LogLevel, LogSink, Logger } from "./log";
 import { getMeta } from "./meta";
@@ -147,11 +148,12 @@ export interface Service {
   onCacheReset?(phase: "before" | "after"): void | Promise<void>;
 }
 
-/** The services of a client, in registration order. Later groups add Timelines (8), Scheduler and actions (9), Coordinator (10) and live queries (11). */
+/** The services of a client, in registration order. Later groups add Scheduler and actions (9), Coordinator (10) and live queries (11). */
 function createServices(): Service[] {
   const connection = new Connection();
   const channels = new Channels(connection);
-  return [connection, channels, new Sync(channels, connection)];
+  const sync = new Sync(channels, connection);
+  return [connection, channels, sync, new Timelines(channels, sync)];
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
