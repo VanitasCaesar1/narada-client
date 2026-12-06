@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // The socket suite test imports @narada/web, whose sources use the DOM types.
+    "lib": ["ES2023", "DOM"],
+    // Node runs src/ as it is (type stripping), so imports carry the .ts extension.
+    "allowImportingTsExtensions": true,
+    // A private package: no declarations.
+    "isolatedDeclarations": false
+  },
+  "include": ["src", "test", "vitest.config.ts", "vitest.integration.config.ts"]
+}

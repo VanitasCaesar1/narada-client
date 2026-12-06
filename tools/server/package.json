@@ -1,0 +1,21 @@
+{
+  "name": "@narada/tools-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test server tooling: the Compose override, the seed script and the token server. Run by plain Node (type stripping).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "seed": "node seed.ts",
+    "token-server": "node token-server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@narada/protocol": "workspace:*",
+    "@types/node": "24.19.4"
+  }
+}

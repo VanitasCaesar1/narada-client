@@ -14,7 +14,7 @@ const platformGroup = [
 ];
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "**/.turbo/**", "**/generated/**", ".server/**", "pnpm-lock.yaml"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "**/.turbo/**", "**/generated/**", ".server/**", ".server-min/**", "pnpm-lock.yaml"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
