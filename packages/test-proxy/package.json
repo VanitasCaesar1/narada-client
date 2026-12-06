@@ -1,0 +1,24 @@
+{
+  "name": "@narada/test-proxy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A forwarding proxy for the Narada server's HTTP and WebSocket traffic, with rules that break the connection on purpose. Used by the conformance suites and the scenarios. Node only.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/protocol": "workspace:*",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@narada/adapter-tests": "workspace:*",
+    "@narada/web": "workspace:*",
+    "@types/node": "24.19.4",
+    "@types/ws": "8.18.2"
+  }
+}

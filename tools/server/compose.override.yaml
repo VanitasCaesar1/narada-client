@@ -1,0 +1,24 @@
+# Added LAST to the server repository's Compose files, so these values win over both:
+#
+#   docker compose \
+#     -f .server/server/compose.yaml -f .server/server/compose.smoke.yaml \
+#     -f tools/server/compose.override.yaml up -d narada
+#
+# compose.smoke.yaml sets NARADA_PUBLIC_URL and NARADA_S3_PUBLIC_ENDPOINT to in-network addresses;
+# the override puts them back to what a client on the host (or an emulator behind `adb reverse`)
+# can reach. It has no relative paths, so it does not matter that Compose resolves them against the
+# first file's directory.
+#
+# Ports are not set here: the server (4000) and S3 (8333) are published by compose.yaml, and
+# Compose would add a second mapping. The rest of the test setup listens on the host:
+# the proxy on 4100 (control API 4101), the runner and the token server on 7357.
+# The server's default rate limits stay as they are.
+services:
+  narada:
+    environment:
+      # The ticket's socket_url is built from this, so sockets go through the proxy.
+      NARADA_PUBLIC_URL: http://localhost:4100
+      NARADA_S3_PUBLIC_ENDPOINT: http://localhost:8333
+      # The Playwright host page and the demo. Without it every browser preflight gets 403.
+      # Keep in step with ALLOWED_ORIGINS in seed.ts (a test compares them).
+      NARADA_ALLOWED_ORIGINS: http://localhost:4173,http://localhost:5173

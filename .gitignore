@@ -9,3 +9,4 @@ tools/server/.seed.json
 playwright-report/
 test-results/
 .server/
+.server-min/
