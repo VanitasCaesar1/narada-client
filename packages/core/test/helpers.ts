@@ -9,6 +9,7 @@ import type { ClientInternals, ClientOptions, Service } from "../src/client";
 import { createClientWith } from "../src/client";
 import type { Client } from "../src/client";
 import type { Timers } from "../src/http";
+import { LiveBus } from "../src/live/bus";
 import type { LogLevel } from "../src/log";
 import { storageKey } from "../src/storage-key";
 import { deleteMemoryStore, openMemoryStore, probeMemoryStore } from "../src/store/memory";
@@ -247,6 +248,8 @@ export interface Setup {
   server: FakeServer;
   adapter: TestAdapter;
   timers: ManualTimers;
+  /** The client's change bus (a new one per client). */
+  bus: LiveBus;
   logs: LogLine[];
   user: string;
   key: string;
@@ -258,7 +261,8 @@ export interface Setup {
 export function setup(
   opts: {
     user?: string;
-    services?: Service[];
+    /** The services, or a function of the client's bus (live queries need it). */
+    services?: Service[] | ((bus: LiveBus) => Service[]);
     random?: () => number;
     getToken?: ClientOptions["getToken"];
     adapter?: Partial<RuntimeAdapter>;
@@ -284,6 +288,7 @@ export function setup(
     server.on("DELETE /devices/current", () => reply(204));
   }
   const adapter = makeAdapter(server, opts.adapter);
+  const bus = new LiveBus(adapter);
   const timers = new ManualTimers();
   const logs: LogLine[] = [];
   const getToken = vi.fn<ClientOptions["getToken"]>(opts.getToken ?? (async () => jwt(user)));
@@ -291,7 +296,8 @@ export function setup(
     timers,
     random: opts.random ?? (() => 0.5),
     // The client shell tests run without a Connection (their adapter has no socket).
-    services: opts.services ?? [],
+    services: typeof opts.services === "function" ? opts.services(bus) : (opts.services ?? []),
+    bus,
   };
   const client = createClientWith(
     {
@@ -308,7 +314,7 @@ export function setup(
     internals,
   );
   const key = storageKey(SERVER, user);
-  return { client, server, adapter, timers, logs, user, key, getToken, openStore: () => openMemoryStore(key, STORE_SCHEMA) };
+  return { client, server, adapter, timers, bus, logs, user, key, getToken, openStore: () => openMemoryStore(key, STORE_SCHEMA) };
 }
 
 /** Puts rows into a table of the client's memory store before it starts. */

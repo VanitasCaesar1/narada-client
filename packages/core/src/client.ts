@@ -21,6 +21,13 @@ import { Sync } from "./sync";
 import { Timelines } from "./timeline/timeline";
 import { Actions } from "./actions";
 import { Coordinator } from "./coordinator";
+import { Attachments } from "./attachments";
+import { inspect } from "./inspector";
+import type { Inspection } from "./inspector";
+import { LiveBus } from "./live/bus";
+import { Live } from "./live/queries";
+import type { LiveApi } from "./live/queries";
+import { PresenceLeader, PresenceState } from "./presence";
 import { identityCodec } from "./codec";
 import type { Codec } from "./codec";
 import { Outbox } from "./outbox/scheduler";
@@ -91,7 +98,7 @@ export interface LogoutResult {
   discardedWrites: number;
 }
 
-export interface Client {
+export interface Client extends LiveApi {
   /**
    * Opens the store and resolves when the local phase is done (cached data can be read); the network
    * phase continues in the background. Calling it on a started client does nothing; after
@@ -104,6 +111,8 @@ export interface Client {
   logout(): Promise<LogoutResult>;
   /** Drops the cache group only. The outbox and the hidden messages stay. */
   resetLocalData(): Promise<void>;
+  /** A plain object for debugging (its shape is not a stable API). Needs a started client. */
+  inspect(): Promise<Inspection>;
   /** The connection state; `get()` returns a new object on every change. */
   readonly connection: Subscribable<ConnectionStatus>;
 }
@@ -127,6 +136,8 @@ export interface ClientContext {
   readonly storageKey: string;
   /** The client's connection state (what `useConnection()` shows). */
   readonly connection: Subscribable<ConnectionStatus>;
+  /** Change notices (every commit of this tab, every `changed` message of another) and the relay of ephemeral state. */
+  readonly bus: LiveBus;
   /** The `/server` reply: the cached one until the live one arrives; undefined on a first, offline run. */
   server(): ServerInfo | undefined;
   now(): number;
@@ -172,24 +183,32 @@ export interface Service {
 
 /**
  * The services of a client, in registration order. The Coordinator owns the ones that only the
- * leader tab runs (the socket, the sync engine, the uploads and the scheduler). Timelines run in
- * every tab, so that a follower can load older history; Actions run in every tab too, because a
- * follower writes its own outbox entries. Group 11 adds the live queries.
+ * leader tab runs (the socket, the sync engine, the uploads, the scheduler and the leader half of
+ * presence). Timelines run in every tab, so that a follower can load older history; Actions run in
+ * every tab too, because a follower writes its own outbox entries. The live queries run in every
+ * tab and start first, so the presence state is ready before the leader's services feed it.
  */
-function createServices(): Service[] {
+function createServices(bus: LiveBus): { services: Service[]; live: Live } {
   const connection = new Connection();
   const channels = new Channels(connection);
   const sync = new Sync(channels, connection);
   const timelines = new Timelines(channels, sync);
   const uploads = new Uploads();
   const outbox = new Outbox(timelines, uploads);
-  const coordinator = new Coordinator([connection, channels, sync, uploads, outbox], outbox, timelines);
-  return [coordinator, timelines, new Actions(coordinator.control)];
+  const leaderServices: Service[] = [connection, channels, sync, uploads, outbox];
+  const coordinator = new Coordinator(leaderServices, outbox, timelines);
+  const presence = new PresenceState(coordinator);
+  leaderServices.push(new PresenceLeader(channels, coordinator, presence));
+  const actions = new Actions(coordinator.control);
+  const live = new Live({ bus, coordinator, timelines, actions, uploads, presence, attachments: new Attachments() });
+  return { services: [live, coordinator, timelines, actions], live };
 }
 
 /** What tests replace: the services, the timers, and the random source of the backoff. */
 export interface ClientInternals {
   services?: Service[];
+  /** The change bus; tests that build their own live queries share it with the client. */
+  bus?: LiveBus;
   timers?: Timers;
   random?: () => number;
 }
@@ -218,6 +237,8 @@ class ClientImpl implements Client {
   private readonly timers: Timers;
   private readonly random: () => number;
   private readonly services: Service[];
+  private readonly live: Live | undefined;
+  private readonly bus: LiveBus;
   private readonly makeLog: (namespace: string) => Logger;
   private readonly log: Logger;
   private readonly http: Http;
@@ -249,7 +270,10 @@ class ClientImpl implements Client {
     this.key = storageKey(options.serverUrl, options.user);
     this.timers = internals.timers ?? defaultTimers;
     this.random = internals.random ?? Math.random;
-    this.services = internals.services ?? createServices();
+    this.bus = internals.bus ?? new LiveBus(options.adapter);
+    const built = internals.services === undefined ? createServices(this.bus) : undefined;
+    this.services = internals.services ?? (built as { services: Service[] }).services;
+    this.live = built?.live;
     this.makeLog = createLogFactory({
       ...(options.logLevel === undefined ? {} : { logLevel: options.logLevel }),
       ...(options.logger === undefined ? {} : { logger: options.logger }),
@@ -308,6 +332,39 @@ class ClientImpl implements Client {
       }
     });
   }
+
+  inspect(): Promise<Inspection> {
+    const store = this.store;
+    return store === undefined ? Promise.reject(new Error("inspect() needs a started client")) : inspect(store, this.status);
+  }
+
+  // ── The live queries and the actions (live/queries.ts) ──────────────────────────────────────
+
+  private api(): LiveApi {
+    if (this.live === undefined) throw new Error("this client has no live queries");
+    return this.live;
+  }
+
+  inbox: LiveApi["inbox"] = (opts) => this.api().inbox(opts);
+  room: LiveApi["room"] = (roomId) => this.api().room(roomId);
+  messages: LiveApi["messages"] = (roomId) => this.api().messages(roomId);
+  message: LiveApi["message"] = (roomId, key) => this.api().message(roomId, key);
+  typing: LiveApi["typing"] = (roomId) => this.api().typing(roomId);
+  presence: LiveApi["presence"] = (userIds) => this.api().presence(userIds);
+  attachment: LiveApi["attachment"] = (id) => this.api().attachment(id);
+  mountRoom: LiveApi["mountRoom"] = (roomId) => this.api().mountRoom(roomId);
+  loadOlder: LiveApi["loadOlder"] = (roomId) => this.api().loadOlder(roomId);
+  send: LiveApi["send"] = (roomId, text, opts) => this.api().send(roomId, text, opts);
+  edit: LiveApi["edit"] = (roomId, key, text) => this.api().edit(roomId, key, text);
+  remove: LiveApi["remove"] = (roomId, key) => this.api().remove(roomId, key);
+  react: LiveApi["react"] = (roomId, key, emoji, on) => this.api().react(roomId, key, emoji, on);
+  hideMessage: LiveApi["hideMessage"] = (roomId, key) => this.api().hideMessage(roomId, key);
+  markRead: LiveApi["markRead"] = (roomId, key) => this.api().markRead(roomId, key);
+  setMuted: LiveApi["setMuted"] = (roomId, muted) => this.api().setMuted(roomId, muted);
+  setArchived: LiveApi["setArchived"] = (roomId, archived) => this.api().setArchived(roomId, archived);
+  hide: LiveApi["hide"] = (roomId) => this.api().hide(roomId);
+  setTyping: LiveApi["setTyping"] = (roomId, typing) => this.api().setTyping(roomId, typing);
+  setIntent: LiveApi["setIntent"] = (intent) => this.api().setIntent(intent);
 
   private async notifyReset(services: Service[], phase: "before" | "after"): Promise<void> {
     for (const service of services) {
@@ -384,7 +441,7 @@ class ClientImpl implements Client {
   private async openLocal(): Promise<void> {
     this.openTabs();
     if (this.store === undefined) {
-      const store = await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA);
+      const store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA));
       this.store = store;
       this.unsubscribeVersion = store.onVersionChange?.(() => this.onVersionChange(store));
     }
@@ -399,6 +456,7 @@ class ClientImpl implements Client {
     tabs.open(this.key);
     this.unsubscribeTabs ??= tabs.subscribe((msg) => {
       if (msg.type === "logout") this.onRemoteLogout();
+      else this.bus.receive(msg);
     });
   }
 
@@ -416,6 +474,7 @@ class ClientImpl implements Client {
       random: this.random,
       storageKey: this.key,
       connection: this.connection,
+      bus: this.bus,
       server: () => this.serverInfo,
       now: () => this.now(),
       isActive: () => this.isCurrent(generation),
@@ -736,7 +795,7 @@ class ClientImpl implements Client {
     let store = this.store;
     if (store === undefined) {
       try {
-        store = await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA);
+        store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA));
         this.store = store;
         const opened = store;
         this.unsubscribeVersion = store.onVersionChange?.(() => this.onVersionChange(opened));
