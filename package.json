@@ -1,0 +1,33 @@
+{
+  "name": "narada-client",
+  "private": true,
+  "description": "Workspace root of the Narada client SDK. Not published.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build",
+    "size": "node scripts/run-size-limit.ts",
+    "hygiene": "bash scripts/check-hygiene",
+    "denylist": "bash scripts/denylist-check",
+    "release": "pnpm build && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.1.0",
+    "@eslint/js": "10.0.1",
+    "@size-limit/preset-small-lib": "14.3.0",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "size-limit": "14.3.0",
+    "tsdown": "0.23.8",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

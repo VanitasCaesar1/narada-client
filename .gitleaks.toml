@@ -1,0 +1,12 @@
+title = "Narada client gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Development literals of the pinned server's test stack, and test fixtures"
+paths = [
+  '''tools/server/.*''',
+  '''.*/(test|tests|__tests__|fixtures)/.*''',
+  '''.*\.(test|spec)\.[cm]?[jt]sx?''',
+]

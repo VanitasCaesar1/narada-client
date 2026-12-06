@@ -1,0 +1,11 @@
+{
+  // Type-checks the root scripts and config files. Packages have their own tsconfig.json.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    // Scripts and config files are not libraries, so they emit no declarations.
+    "isolatedDeclarations": false
+  },
+  "include": ["scripts/**/*.ts", "eslint.config.js"]
+}

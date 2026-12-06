@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Fails when a tracked (or not yet ignored) file contains a term from $DENYLIST.
+# DENYLIST holds one term per line, matched case-insensitively as a fixed string. In CI it is a
+# repository secret, so the list itself is never published. Only file names are printed, never terms.
+# pnpm-lock.yaml is excluded. An empty list passes locally, and fails in CI (a missing secret must not pass silently).
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+terms="$(mktemp)"
+trap 'rm -f "$terms"' EXIT
+# Drop blank lines: an empty pattern would match every line.
+printf '%s\n' "${DENYLIST:-}" | tr -d '\r' | sed '/^[[:space:]]*$/d' > "$terms"
+
+if [ ! -s "$terms" ]; then
+  if [ -n "${CI:-}" ]; then
+    echo "denylist-check: DENYLIST is empty in CI; set the DENYLIST secret" >&2
+    exit 1
+  fi
+  echo "denylist-check: DENYLIST is empty, nothing to check"
+  exit 0
+fi
+
+hits="$(git ls-files -z --cached --others --exclude-standard |
+  perl -0ne 'chomp; print "$_\0" if $_ ne "pnpm-lock.yaml" && -f $_' |
+  xargs -0 grep -ilF -f "$terms" -- 2>/dev/null || true)"
+
+if [ -n "$hits" ]; then
+  echo "denylist-check: these files contain a denied term:" >&2
+  printf '%s\n' "$hits" >&2
+  exit 1
+fi
+echo "denylist-check: clean"

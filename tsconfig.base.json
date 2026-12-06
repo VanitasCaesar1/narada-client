@@ -1,0 +1,24 @@
+{
+  // Every package's tsconfig.json extends this file.
+  // module/moduleResolution is ESNext/Bundler: every library is bundled by tsdown, which
+  // resolves extensionless relative imports, and the consumers (Vite, Metro, NitroUI's
+  // bundler) are bundlers too. NodeNext would force a .js suffix on every relative import.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "isolatedDeclarations": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "noEmit": true
+  }
+}
