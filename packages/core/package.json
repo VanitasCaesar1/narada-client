@@ -24,9 +24,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@narada/protocol": "workspace:*"
+    "@narada/protocol": "workspace:*",
+    "phoenix": "1.8.17"
   },
   "devDependencies": {
-    "@types/node": "24.19.4"
+    "@types/node": "24.19.4",
+    "@types/phoenix": "1.6.8"
   }
 }
