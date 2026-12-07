@@ -20,6 +20,7 @@ import type { Logger } from "../log";
 import type { OutboxEntry } from "../store/types";
 import type { FileRow } from "./entries";
 import { getEntry } from "./entries";
+import { CALL_TIMEOUT_MS } from "./run";
 import type { Uploader } from "./run";
 
 /** At most this many files of a send upload at once. */
@@ -201,6 +202,7 @@ export class Uploads implements Service, Uploader {
   private async allocate(ctx: ClientContext, roomId: string, todo: FileRow[], signal: AbortSignal): Promise<Map<string, AllocationReply>> {
     const data = await ctx.http.post<unknown>(`/rooms/${encodeURIComponent(roomId)}/uploads`, {
       signal,
+      timeoutMs: CALL_TIMEOUT_MS,
       body: {
         files: todo.map((f) => ({
           filename: f.name,
@@ -248,7 +250,7 @@ export class Uploads implements Service, Uploader {
     }
     if (status < 200 || status >= 300) throw putFailed(status);
     this.setProgress(file.op_id, file.file_id, file.size, file.size);
-    const done = await ctx.http.post<unknown>(`/uploads/${encodeURIComponent(target.id)}/complete`, { signal });
+    const done = await ctx.http.post<unknown>(`/uploads/${encodeURIComponent(target.id)}/complete`, { signal, timeoutMs: CALL_TIMEOUT_MS });
     if ((done as { state?: unknown } | null)?.state !== "verified") {
       throw new NaradaError({ code: "upload_incomplete", action: "fix_request", message: "The upload is not verified.", details: { state: (done as { state?: unknown } | null)?.state } });
     }
