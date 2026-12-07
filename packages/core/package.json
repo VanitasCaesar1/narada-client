@@ -13,6 +13,10 @@
     "./adapter": {
       "types": "./dist/adapter-api.d.mts",
       "default": "./dist/adapter-api.mjs"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.mts",
+      "default": "./dist/testing.mjs"
     }
   },
   "files": [

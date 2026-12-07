@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../../src/store/types";
 import { failure, reply, seed } from "../helpers";
 import { useFakeClock } from "../connection-setup";
-import { ROOM, created, deleted, edited, eventOf, makeRoom, messageOf, reacted, rig, seedRoom, settle, startOnline, storedMessage } from "./rig";
+import { ROOM, created, deleted, edited, eventOf, makeRoom, messageOf, reacted, rig, seedRoom, settle, snapshotOnDemand, startOnline, storedMessage } from "./rig";
 import type { Rig } from "./rig";
 
 beforeEach(() => {
@@ -29,6 +29,12 @@ async function cached(r: Rig, room = ROOM): Promise<number[]> {
 async function cursorOf(r: Rig, room = ROOM): Promise<number | null | undefined> {
   const row = (await table(r, "rooms")).find((x) => x["room_id"] === room);
   return row === undefined ? undefined : ((row["local"] as { cursor: number | null }).cursor);
+}
+
+/** The `local` part of the room: the cursor and the range. */
+async function localOf(r: Rig, room = ROOM): Promise<{ cursor: number | null; range_start: number | null; range_end: number | null }> {
+  const row = (await table(r, "rooms")).find((x) => x["room_id"] === room);
+  return row?.["local"] as { cursor: number | null; range_start: number | null; range_end: number | null };
 }
 
 async function messageById(r: Rig, id: string): Promise<Row | undefined> {
@@ -391,6 +397,44 @@ describe("catchUp after a join", () => {
     expect(r.calls("history").length).toBeGreaterThanOrEqual(1);
     expect(await cursorOf(r)).toBe(4);
     expect(await cached(r)).toEqual(range(1, 4));
+  });
+
+  it("keeps what was applied since the join when a full resync drops the cache: the cursor is not left below the page", async () => {
+    const r = rig({ withSync: true });
+    const resync = await snapshotOnDemand(r);
+    // The join reply says 2; message 3 arrives live and applies, then the snapshot drops the room's cache.
+    const ledger = r.ledger();
+    await openRoom(r, { cursor: 2, hw: 2, messages: [1, 2], pages: range(1, 2).map((n) => messageOf(ROOM, n, `message${n}`)) });
+    ledger.add(created(ROOM, 3, "message3"));
+    ledger.messages = range(1, 3).map((n) => messageOf(ROOM, n, `message${n}`));
+    r.push(created(ROOM, 3, "message3"));
+    await settle();
+    expect(await localOf(r)).toMatchObject({ cursor: 3, range_end: 3 });
+    const open = ledger.hold("history");
+    await resync();
+    expect(await localOf(r)).toMatchObject({ cursor: null, range_start: null, range_end: null });
+    expect(await cached(r)).toEqual([]);
+    open();
+    await settle();
+    // The page holds message 3; the join reply (2) is older than what this client already saw.
+    expect(await cached(r)).toEqual([1, 2, 3]);
+    expect(await localOf(r)).toMatchObject({ cursor: 3, range_start: 1, range_end: 3 });
+    expect(r.calls("events")).toEqual([]);
+  });
+
+  it("a cursor that live events moved above the join reply is no reason to drop the cache when the room is mounted again", async () => {
+    const r = rig();
+    const release = await openRoom(r, { cursor: 5, hw: 5, messages: range(1, 5) });
+    r.push(created(ROOM, 6, "message6"));
+    r.push(created(ROOM, 7, "message7"));
+    await settle();
+    expect(await cursorOf(r)).toBe(7);
+    release();
+    r.timelines.mount(ROOM); // within the channel's linger: no new join, the old reply (5) is what catchUp has
+    await settle();
+    expect(r.calls("history")).toEqual([]);
+    expect(await cached(r)).toEqual(range(1, 7));
+    expect(await cursorOf(r)).toBe(7);
   });
 
   it("starts over when a full resync cleared the room's cursor during a replay", async () => {

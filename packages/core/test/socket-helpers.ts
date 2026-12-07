@@ -151,6 +151,12 @@ export class FakeRealtime {
     socket.push([null, null, topic, event, payload]);
   }
 
+  /** The channel `topic` crashes on the server (`phx_error`): phoenix.js joins it again by itself after 1 s, the socket stays open. */
+  crashChannel(topic: string, socket: FakeSocket = this.last): void {
+    const join = this.frames.filter((f) => f.socket === socket && f.frame[3] === "phx_join" && f.frame[2] === topic).at(-1);
+    socket.push([join?.frame[0] ?? null, null, topic, "phx_error", {}]);
+  }
+
   /** The server closes the channel `topic` with `phx_close`. */
   closeChannel(topic: string, socket: FakeSocket = this.last): void {
     const join = this.frames.filter((f) => f.socket === socket && f.frame[3] === "phx_join" && f.frame[2] === topic).at(-1);

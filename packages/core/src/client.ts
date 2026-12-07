@@ -39,7 +39,7 @@ import { checkFeatureLevel, fetchServerInfo, loadCachedServerInfo, saveServerInf
 import type { ServerInfo } from "./server-info";
 import { ALL_TABLES, CACHE_META_KEYS, CACHE_TABLES, STORE_SCHEMA } from "./store/schema";
 import { StoreError } from "./store/types";
-import type { Store } from "./store/types";
+import type { Store, StoreSchema } from "./store/types";
 import { openStoreWithRollback } from "./store/upgrade";
 import { normalizeServerUrl, storageKey } from "./storage-key";
 
@@ -211,6 +211,8 @@ export interface ClientInternals {
   bus?: LiveBus;
   timers?: Timers;
   random?: () => number;
+  /** The store schema to open; default `STORE_SCHEMA`. Only `@narada/core/testing` sets it (scenarios open a test-only version 2 with it). */
+  schema?: StoreSchema;
 }
 
 // ── createClient ──────────────────────────────────────────────────────────────────────────────
@@ -236,6 +238,7 @@ class ClientImpl implements Client {
   private readonly key: string;
   private readonly timers: Timers;
   private readonly random: () => number;
+  private readonly schema: StoreSchema;
   private readonly services: Service[];
   private readonly live: Live | undefined;
   private readonly bus: LiveBus;
@@ -270,6 +273,7 @@ class ClientImpl implements Client {
     this.key = storageKey(options.serverUrl, options.user);
     this.timers = internals.timers ?? defaultTimers;
     this.random = internals.random ?? Math.random;
+    this.schema = internals.schema ?? STORE_SCHEMA;
     this.bus = internals.bus ?? new LiveBus(options.adapter);
     const built = internals.services === undefined ? createServices(this.bus) : undefined;
     this.services = internals.services ?? (built as { services: Service[] }).services;
@@ -441,7 +445,7 @@ class ClientImpl implements Client {
   private async openLocal(): Promise<void> {
     this.openTabs();
     if (this.store === undefined) {
-      const store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA));
+      const store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, this.schema));
       this.store = store;
       this.unsubscribeVersion = store.onVersionChange?.(() => this.onVersionChange(store));
     }
@@ -795,7 +799,7 @@ class ClientImpl implements Client {
     let store = this.store;
     if (store === undefined) {
       try {
-        store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, STORE_SCHEMA));
+        store = this.bus.wrap(await openStoreWithRollback(this.adapter, this.key, this.schema));
         this.store = store;
         const opened = store;
         this.unsubscribeVersion = store.onVersionChange?.(() => this.onVersionChange(opened));

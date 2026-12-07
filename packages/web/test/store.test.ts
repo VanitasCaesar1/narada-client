@@ -6,7 +6,7 @@ import { vitestHost } from "@narada/adapter-tests/vitest";
 import { STORE_SCHEMA, openStoreWithRollback } from "@narada/core/adapter";
 import type { OutboxEntry, StoreSchema, VersionDef } from "@narada/core/adapter";
 import fixture from "../../core/test/fixtures/store-v1.json";
-import { deleteStore, openDexieStore, probeStore } from "../src/store";
+import { PERSIST_WAIT_MS, deleteStore, openDexieStore, probeStore } from "../src/store";
 
 describe("dexie store conformance", () => {
   storeSuite(vitestHost(), (name, schema) => openDexieStore(name, schema), {
@@ -276,7 +276,28 @@ describe("persistence request", () => {
     vi.stubGlobal("navigator", { storage: { persist: async () => true } });
     const store = await openDexieStore(uniqueName(), STORE_SCHEMA);
     try {
-      expect(await (store as { persisted(): Promise<boolean | null> }).persisted()).toBe(true);
+      expect(await (store as { persisted(): Promise<boolean | null | undefined> }).persisted()).toBe(true);
+    } finally {
+      await store.destroy();
+    }
+  });
+
+  it("does not wait for a browser that asks the user (Firefox): undefined until it answers", async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    vi.stubGlobal("navigator", { storage: { persist: () => new Promise<boolean>((resolve) => (answer = resolve)) } });
+    const store = await openDexieStore(uniqueName(), STORE_SCHEMA);
+    try {
+      const ask = (): Promise<boolean | null | undefined> => (store as { persisted(): Promise<boolean | null | undefined> }).persisted();
+      const began = Date.now();
+      expect(await ask()).toBeUndefined();
+      expect(Date.now() - began).toBeLessThan(PERSIST_WAIT_MS + 1500);
+      // Having waited once, it does not wait again.
+      const again = Date.now();
+      expect(await ask()).toBeUndefined();
+      expect(Date.now() - again).toBeLessThan(100);
+      answer(false); // the user decides
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await ask()).toBe(false);
     } finally {
       await store.destroy();
     }
@@ -286,9 +307,40 @@ describe("persistence request", () => {
     vi.stubGlobal("navigator", {});
     const store = await openDexieStore(uniqueName(), STORE_SCHEMA);
     try {
-      expect(await (store as { persisted(): Promise<boolean | null> }).persisted()).toBeNull();
+      expect(await (store as { persisted(): Promise<boolean | null | undefined> }).persisted()).toBeNull();
     } finally {
       await store.destroy();
     }
+  });
+});
+
+describe("a callback that awaits its own async helpers", () => {
+  // Dexie keeps a transaction open across native `await`s only for an async scope function. The
+  // outbox reads in helpers that call helpers (claimNext → prepare → getMeta) and then writes.
+  const read = async (tx: { get(table: "meta", key: string): Promise<unknown> }): Promise<unknown> => tx.get("meta", "user_id");
+  const readTwice = async (tx: Parameters<typeof read>[0]): Promise<number> => {
+    await read(tx);
+    await read(tx);
+    return 2;
+  };
+
+  it("keeps a write open across nested async helpers", async () => {
+    const store = await openDexieStore(uniqueName(), STORE_SCHEMA);
+    const done = await store.write(["meta", "outbox"], async (tx) => {
+      const nested = async (): Promise<number> => readTwice(tx);
+      await nested();
+      await tx.put("meta", { name: "user_id", value: "user1" });
+      return "written";
+    });
+    expect(done).toBe("written");
+    expect(await store.read(["meta"], (tx) => tx.get("meta", "user_id"))).toEqual({ name: "user_id", value: "user1" });
+    await store.close();
+  });
+
+  it("keeps a read open across nested async helpers", async () => {
+    const store = await openDexieStore(uniqueName(), STORE_SCHEMA);
+    const nested = async (tx: Parameters<typeof read>[0]): Promise<number> => readTwice(tx);
+    expect(await store.read(["meta"], async (tx) => (await nested(tx)) + (await nested(tx)))).toBe(4);
+    await store.close();
   });
 });

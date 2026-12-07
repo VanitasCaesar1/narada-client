@@ -231,6 +231,43 @@ describe("respond", () => {
   });
 });
 
+describe("answers the proxy makes up, for a page on another origin", () => {
+  const origin = "http://localhost:4173";
+
+  it("carry the server's CORS headers when the request has an origin, so the page can read the status", async () => {
+    await control().add({ type: "respond", match: { method: "POST", path: "/api/v1/rooms/room1/messages" }, status: 403, body: { error: { code: "send_blocked" } } });
+    const response = await fetch(`${proxy.url}/api/v1/rooms/room1/messages`, { method: "POST", headers: { origin }, body: "{}" });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(response.headers.get("access-control-expose-headers")).toBe("retry-after, x-request-id");
+    expect(response.headers.get("vary")).toBe("origin");
+    expect(response.headers.get("content-type")).toBe("application/json");
+
+    await control().add({ type: "fail_ticket", code: "rate_limited" });
+    const ticket = await fetch(`${proxy.url}/api/v1/socket-ticket`, { method: "POST", headers: { origin }, body: "{}" });
+    expect(ticket.status).toBe(429);
+    expect(ticket.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(ticket.headers.get("retry-after")).toBe("1");
+  });
+
+  it("carry the CORS headers on a 502 when the upstream server is not there", async () => {
+    const lonely = await startProxy({ upstream: "http://127.0.0.1:1", port: 0, controlPort: 0 });
+    try {
+      const response = await fetch(`${lonely.url}/anything`, { headers: { origin } });
+      expect(response.status).toBe(502);
+      expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    } finally {
+      await lonely.close();
+    }
+  });
+
+  it("have none when the request has no origin (a Node client)", async () => {
+    await control().add({ type: "respond", match: { path: "/api/v1/sync" }, status: 503, body: {} });
+    const response = await fetch(`${proxy.url}/api/v1/sync`);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
 describe("fail_ticket", () => {
   it("answers the next ticket call with the catalog status and the server's error body, once", async () => {
     await control().add({ type: "fail_ticket", code: "device_revoked" });

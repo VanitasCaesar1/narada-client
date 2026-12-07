@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // The browser host and the web adapter's sources use the DOM types.
+    "lib": ["ES2023", "DOM"],
+    // The runner, the test proxy and the token server are plain Node files with .ts imports.
+    "allowImportingTsExtensions": true,
+    // A test package, not a library: no declarations.
+    "isolatedDeclarations": false
+  },
+  "include": ["src", "scripts", "test", "vitest.config.ts"]
+}

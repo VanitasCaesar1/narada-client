@@ -24,9 +24,16 @@ import type { Collection, Table } from "dexie";
 
 /** The Dexie store. `persisted()` is what `navigator.storage.persist()` answered, for `inspect()`. */
 export interface DexieStore extends Store {
-  /** True or false as the browser answered; null when persistence is not available. */
-  persisted(): Promise<boolean | null>;
+  /**
+   * True or false as the browser answered; null when persistence is not available; undefined when
+   * the browser has not answered yet. Never waits for long: Firefox answers `persist()` only after
+   * the user has decided on a permission prompt, which may be never.
+   */
+  persisted(): Promise<boolean | null | undefined>;
 }
+
+/** How long the first `persisted()` waits for the browser's answer to `persist()`. */
+export const PERSIST_WAIT_MS = 250;
 
 type TableDefs = Record<TableName, TableDef>;
 
@@ -90,6 +97,10 @@ class DexieTx implements WriteTx {
     return { table: this.getTable(name), def };
   }
 
+  // The scope functions in `read` and `write` below are `async` on purpose: Dexie keeps a transaction
+  // open across the caller's native `await`s (and its helpers' own awaits) only for a scope function
+  // it can tell is async; a plain arrow ends the transaction with PrematureCommitError.
+  //
   // Each method returns Dexie's own promise where it can and awaits nothing itself. Dexie keeps a
   // transaction alive across a caller's `await` of its promises, but every extra async layer in
   // between is another hop that fake-indexeddb (and a slow browser) can commit the transaction in.
@@ -339,7 +350,27 @@ export async function openDexieStore(name: string, schema: StoreSchema): Promise
     throw error;
   }
 
-  const persisted = requestPersistence();
+  // The request is made now and never awaited: the answer is shown by `persisted()` when it is there.
+  let answer: boolean | null | undefined;
+  let answered = false;
+  const asking = requestPersistence().then((value) => {
+    answer = value;
+    answered = true;
+  });
+  let gaveUp = false;
+  const persisted = async (): Promise<boolean | null | undefined> => {
+    if (!answered && !gaveUp) {
+      // A browser that asks the user (Firefox) leaves `persist()` pending for as long as the prompt is open.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PERSIST_WAIT_MS);
+      });
+      await Promise.race([asking, waited]);
+      clearTimeout(timer);
+      if (!answered) gaveUp = true;
+    }
+    return answered ? answer : undefined;
+  };
   const listeners = new Set<() => void>();
   let closed = false;
 
@@ -360,13 +391,13 @@ export async function openDexieStore(name: string, schema: StoreSchema): Promise
       assertOpen();
       // ignoreTransaction: a read started from inside a write callback must not join that write.
       return Dexie.ignoreTransaction(() =>
-        db.transaction("r", tables, () => fn(new DexieTx((t) => db.table(t), defs, new Set(tables)))),
+        db.transaction("r", tables, async () => fn(new DexieTx((t) => db.table(t), defs, new Set(tables)))),
       );
     },
     async write<T>(tables: TableName[], fn: (tx: WriteTx) => Promise<T>): Promise<T> {
       assertOpen();
       return Dexie.ignoreTransaction(() =>
-        db.transaction("rw", tables, () => fn(new DexieTx((t) => db.table(t), defs, new Set(tables)))),
+        db.transaction("rw", tables, async () => fn(new DexieTx((t) => db.table(t), defs, new Set(tables)))),
       );
     },
     onVersionChange(cb: () => void): () => void {
@@ -384,6 +415,6 @@ export async function openDexieStore(name: string, schema: StoreSchema): Promise
       db.close();
       await deleteStore(name);
     },
-    persisted: () => persisted,
+    persisted,
   };
 }

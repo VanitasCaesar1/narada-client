@@ -8,7 +8,7 @@ import type { OutboxEntry, Row } from "../../src/store/types";
 import type { TimelineWrite } from "../../src/timeline/timeline";
 import { hang, seed, USER_ID } from "../helpers";
 import { useFakeClock } from "../connection-setup";
-import { OTHER, ROOM, created, messageOf, rig, seedRoom, settle, startOnline } from "../timeline/rig";
+import { OTHER, ROOM, created, messageOf, rig, seedRoom, settle, snapshotOnDemand, startOnline } from "../timeline/rig";
 import type { Rig } from "../timeline/rig";
 import { fakeFiles } from "./files";
 import { entryRow, SEND_PATH, sentReply } from "./rig";
@@ -147,6 +147,34 @@ describe("replay and first open", () => {
     await startOnline(r);
     r.timelines.mount(ROOM);
     await settle();
+    expect(await outboxOf(r)).toEqual([]);
+  });
+});
+
+describe("a full resync after the send completed", () => {
+  it("the cursor does not stay behind the sent message: its page shows it once the outbox no longer does", async () => {
+    // The scenario `forced-resync`: the room was joined at high water 2, the send completes (message 3, live), the
+    // cursor reaches it and the entry is deleted; then the snapshot drops the room's messages and cursor.
+    const r = rig({ withSync: true, extra: (timelines) => [new Outbox(timelines)] });
+    const resync = await snapshotOnDemand(r);
+    r.server.on(`POST ${SEND_PATH}`, () => sentReply(3, "message3", "send1"));
+    await seed(r, "outbox", [entryRow("send1")]);
+    await open(r, 2, 2);
+    expect(await outboxOf(r)).toMatchObject([{ op_id: "send1", status: "done", result: { sequence: 3 } }]);
+    r.ledger().add(ownCreated(3, "message3", "send1"));
+    r.ledger().messages = [messageOf(ROOM, 1, "message1"), messageOf(ROOM, 2, "message2"), messageOf(ROOM, 3, "message3", { sender_id: USER_ID, client_message_id: "send1" })];
+    r.push(ownCreated(3, "message3", "send1"));
+    await settle();
+    expect(await outboxOf(r)).toEqual([]);
+    const open3 = r.ledger().hold("history");
+    await resync();
+    expect((await table(r, "messages")).map((m) => m["sequence"])).toEqual([]);
+    open3();
+    await settle();
+    const room = (await table(r, "rooms")).find((x) => x["room_id"] === ROOM);
+    expect((room?.["local"] as { cursor: number; range_end: number }).cursor).toBe(3);
+    expect((room?.["local"] as { cursor: number; range_end: number }).range_end).toBe(3);
+    expect((await table(r, "messages")).map((m) => m["sequence"])).toEqual([1, 2, 3]);
     expect(await outboxOf(r)).toEqual([]);
   });
 });

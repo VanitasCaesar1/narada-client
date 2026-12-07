@@ -31,21 +31,42 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function send(res: ServerResponse, answer: Answer): void {
-  res.writeHead(answer.status, answer.headers);
+/**
+ * The CORS headers the server puts on every answer to a request that has an `Origin` (the server's
+ * `NaradaWeb.CORS`). An answer the proxy makes up has to carry them too: a page on another origin
+ * cannot read a response without them, and sees a network error instead of the status and the body.
+ */
+export function corsHeaders(origin: string | undefined): Record<string, string> {
+  if (origin === undefined) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-headers": "authorization,content-type",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+    "access-control-max-age": "600",
+    "access-control-expose-headers": "retry-after, x-request-id",
+    vary: "origin",
+  };
+}
+
+function send(res: ServerResponse, answer: Answer, origin?: string): void {
+  res.writeHead(answer.status, { ...corsHeaders(origin), ...answer.headers });
   res.end(answer.body ?? undefined);
 }
 
-function gatewayError(res: ServerResponse, message: string): void {
+function gatewayError(res: ServerResponse, message: string, origin?: string): void {
   if (res.headersSent) {
     res.destroy();
     return;
   }
-  send(res, {
-    status: 502,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ error: { code: "bad_gateway", message, status: 502, details: {} } }),
-  });
+  send(
+    res,
+    {
+      status: 502,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: { code: "bad_gateway", message, status: 502, details: {} } }),
+    },
+    origin,
+  );
 }
 
 export function createHttpHandler(options: { upstream: URL; rules: RuleSet }): RequestListener {
@@ -75,7 +96,7 @@ export function createHttpHandler(options: { upstream: URL; rules: RuleSet }): R
       },
     );
     proxied.on("error", (error) => {
-      gatewayError(res, `could not reach the upstream server: ${error.message}`);
+      gatewayError(res, `could not reach the upstream server: ${error.message}`, req.headers.origin);
     });
     // A client that goes away takes its upstream request with it.
     res.on("close", () => {
@@ -93,7 +114,7 @@ export function createHttpHandler(options: { upstream: URL; rules: RuleSet }): R
       if (plan.answer !== null) {
         // The request body is not needed, but it has to be read for the connection to be reused.
         req.resume();
-        send(res, plan.answer);
+        send(res, plan.answer, req.headers.origin);
         return;
       }
       forward(req, res, plan.dropResponse);
