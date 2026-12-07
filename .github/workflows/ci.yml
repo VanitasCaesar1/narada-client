@@ -446,3 +446,115 @@ jobs:
       - name: Stop the stack
         if: always()
         run: $COMPOSE down -v
+
+  demo-e2e:
+    name: demo flows (${{ matrix.browser }}, demo host, server, proxy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # One browser per job: a failure in one says nothing about the others, and each has its own stack.
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      # The same Compose files and override as the integration job (see there for why the override is last).
+      COMPOSE: docker compose -f .server/server/compose.yaml -f .server/server/compose.smoke.yaml -f tools/server/compose.override.yaml
+      # A missing stack is a failure here, never a skip.
+      DEMO_E2E_REQUIRE_STACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Read the pinned server commit
+        id: pin
+        run: echo "commit=$(node -p "require('./packages/protocol/server/server-version.json').commit")" >> "$GITHUB_OUTPUT"
+      # The server repository is public, so no token is needed.
+      - name: Check out the server at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.NARADA_SERVER_REPO }}
+          path: .server
+          ref: ${{ steps.pin.outputs.commit }}
+      - run: pnpm install --frozen-lockfile
+      # The demo app imports the packages as they are published (their dist), and the proxy runs as plain
+      # Node and imports @narada/protocol (its error catalog).
+      - run: pnpm build
+      - name: Install the browser
+        run: pnpm --filter @narada/demo-web exec playwright install --with-deps ${{ matrix.browser }}
+      # Read at run time from the server's own Compose files, never written in a workflow file
+      # (gitleaks would flag the literals). The demo host signs its own tokens with the secret and
+      # creates rooms with the admin key; Playwright starts the host and passes both on.
+      - name: Read the server's development credentials from its Compose files
+        run: |
+          set -eu
+          admin_key=$(yq '.services.smoke.environment.SMOKE_ADMIN_KEY' .server/server/compose.smoke.yaml)
+          hs256_secret=$(yq '.services.narada.environment.NARADA_HS256_SECRET' .server/server/compose.yaml)
+          for value in "$admin_key" "$hs256_secret"; do
+            case "$value" in
+              ''|null) echo "::error::a credential is missing in the server's Compose files"; exit 1 ;;
+            esac
+            echo "::add-mask::$value"
+          done
+          echo "NARADA_ADMIN_KEY=$admin_key" >> "$GITHUB_ENV"
+          echo "NARADA_HS256_SECRET=$hs256_secret" >> "$GITHUB_ENV"
+      - name: Start the server
+        run: $COMPOSE up -d narada
+      - name: Wait for the server
+        run: |
+          for _ in $(seq 1 90); do
+            if curl -fs http://localhost:4000/health > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::the server was not healthy after 180 s"
+          exit 1
+      # The ticket's socket address is the proxy, so the proxy has to be there even though no rule is set.
+      - name: Start the test proxy
+        run: |
+          set -eu
+          nohup pnpm --filter @narada/test-proxy start > proxy.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fs http://localhost:4101/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::the test proxy did not answer in 30 s"
+          exit 1
+      # Only for the bucket's CORS rule (an image upload is a PUT from the page); the demo makes its own
+      # users and rooms, so the cold-start rooms are left out.
+      - name: Set the bucket's CORS rule
+        run: SEED_COLD_ROOMS=0 node tools/server/seed.ts
+      - name: Check the S3 CORS preflight
+        run: |
+          set -eu
+          headers=$(curl -si -X OPTIONS http://localhost:8333/narada/preflight-check \
+            -H 'Origin: http://localhost:4173' \
+            -H 'Access-Control-Request-Method: PUT' \
+            -H 'Access-Control-Request-Headers: content-type' | tr -d '\r')
+          echo "$headers"
+          echo "$headers" | grep -iq '^access-control-allow-origin: http://localhost:4173$'
+          echo "$headers" | grep -iq '^access-control-allow-methods:.*PUT'
+      # Playwright starts the demo host and serves the app (vite preview on 4173); their output is
+      # printed with the test output. Each person's browser console is printed with a `[<label>]` prefix.
+      - name: Run the demo flows in ${{ matrix.browser }}
+        run: pnpm --filter @narada/demo-web exec playwright test --project=${{ matrix.browser }}
+      - name: Upload the traces and the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-playwright-${{ matrix.browser }}
+          path: |
+            apps/demo-web/playwright-report
+            apps/demo-web/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Show the logs
+        if: failure()
+        run: |
+          $COMPOSE logs --no-color --tail 200
+          echo "== test proxy"
+          cat proxy.log || true
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v
