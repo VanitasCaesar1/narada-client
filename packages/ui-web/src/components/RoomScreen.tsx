@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { Message, PickedFile } from "@narada/core";
-import { useConnection, useRoom, useSend, useTyping } from "@narada/react";
+import { useConnection, useMessages, useRoom, useSend, useTyping } from "@narada/react";
 import { roomTitle } from "../format";
 import { useDocumentVisible } from "../hooks";
 import { SlotsProvider, useSlot } from "../slots";
@@ -27,17 +27,21 @@ function RoomBody({ roomId, pickAttachments }: RoomScreenProps): ReactElement {
   const Actions = useSlot("MessageActions", MessageActions);
   const connection = useConnection();
   const { room, me, permissions, markRead } = useRoom(roomId);
+  const { messages } = useMessages(roomId);
   const { typingUsers } = useTyping(roomId);
   const { react } = useSend(roomId);
   const visible = useDocumentVisible();
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [acting, setActing] = useState<Message | null>(null);
 
-  // A room the user is looking at is read.
+  // A room the user is looking at is read. `markRead()` marks the newest cached message, so it runs
+  // again when the newest one changes: a room opened before its first page lands has nothing to mark
+  // yet, and its unread count does not change when the page arrives.
   const unread = room?.unreadCount ?? 0;
+  const newest = messages.at(-1)?.key;
   useEffect(() => {
     if (unread > 0 && visible) markRead().catch(() => undefined);
-  }, [unread, visible, markRead]);
+  }, [unread, visible, markRead, newest]);
 
   // Another room is another reply.
   useEffect(() => setReplyTo(null), [roomId]);
