@@ -51,6 +51,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
+  app-lines:
+    name: minimal example is at most 30 lines
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # Goal 8 ("Chat in 30 lines"): the non-blank, non-comment lines of examples/minimal-web/src, imports included.
+      # The script is plain Node (type stripping) and needs no install.
+      - run: node scripts/count-app-lines.ts
+
   build:
     runs-on: ubuntu-24.04
     steps:
