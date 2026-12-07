@@ -344,8 +344,18 @@ function roomView(ctx: ClientContext, row: RoomRow, me: string | undefined, over
     sendUntil: parseTime(row.server.policy.send_until),
     muted: overlay.muted ?? row.server.notifications_muted,
     archived: overlay.archived ?? row.server.archived,
-    unreadCount: overlay.read !== undefined && overlay.read >= row.server.last_message_sequence ? 0 : row.server.unread_count,
+    unreadCount: readCovers(overlay, row, me) ? 0 : row.server.unread_count,
   };
+}
+
+/**
+ * Whether the user's unfinished `read` already covers what the room's count is made of. The count
+ * never includes the user's own messages, so a newest message of the user's own changes nothing;
+ * a newest message of someone else, past the read position, is still unread.
+ */
+function readCovers(overlay: Overlay, row: RoomRow, me: string | undefined): boolean {
+  if (overlay.read === undefined) return false;
+  return overlay.read >= row.server.last_message_sequence || (me !== undefined && row.server.last_message_sender_id === me);
 }
 
 // ── Reading messages ──────────────────────────────────────────────────────────────────────────

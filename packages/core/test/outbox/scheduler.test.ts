@@ -5,6 +5,7 @@ import { MAX_IN_FLIGHT, pickNext } from "../../src/outbox/scheduler";
 import type { OutboxEntry } from "../../src/store/types";
 import { failure, ok, reply, seed, settle } from "../helpers";
 import type { Call } from "../helpers";
+import type { Row } from "../../src/store/types";
 import { ROOM, SEND_PATH, entries, entryOf, entryRow, outboxRig, ownMessage, roomWithCursor, rows, sentReply, startAsUser } from "./rig";
 import type { OutboxRig } from "./rig";
 
@@ -193,6 +194,54 @@ describe("completion", () => {
     await seed(r, "outbox", [entryRow("send1")]);
     await startAsUser(r);
     expect(await entryOf(r, "send1")).toMatchObject({ status: "queued", server_failures: 1, error: { code: "invalid_response" } });
+  });
+});
+
+describe("a read's reply", () => {
+  const state = (over: Record<string, unknown> = {}) => ({
+    room_id: ROOM,
+    message_id: "message3",
+    read: true,
+    read_at: null,
+    unread_count: 0,
+    last_read_sequence: 3,
+    high_water_sequence: 3,
+    ...over,
+  });
+  const readEntry = (): Row => entryRow("read1", { kind: "read", payload: { message_id: "message3", sequence: 3 } });
+  const unreadOf = async (r: OutboxRig): Promise<unknown> => (await rows(r, "rooms")).find((x) => x["room_id"] === ROOM)?.["server"] as { unread_count: number } | undefined;
+
+  it("stores its unread count on the room row, which keeps the count after the entry is gone", async () => {
+    const r = outboxRig();
+    r.server.on(`POST /rooms/${ROOM}/read`, () => ok(state()));
+    await seed(r, "rooms", [roomWithCursor(null, { unread_count: 1, last_message_sequence: 3 })]);
+    await seed(r, "outbox", [readEntry()]);
+    await startAsUser(r);
+    expect(await entries(r)).toEqual([]);
+    expect(await unreadOf(r)).toMatchObject({ unread_count: 0, last_message_sequence: 3 });
+  });
+
+  it("does not lower a count a newer message raised: the reply was counted before it", async () => {
+    const r = outboxRig();
+    r.server.on(`POST /rooms/${ROOM}/read`, () => ok(state({ high_water_sequence: 3 })));
+    await seed(r, "rooms", [roomWithCursor(null, { unread_count: 1, last_message_sequence: 4, last_message_sender_id: "user2" })]);
+    await seed(r, "outbox", [readEntry()]);
+    await startAsUser(r);
+    expect(await entries(r)).toEqual([]);
+    expect(await unreadOf(r)).toMatchObject({ unread_count: 1, last_message_sequence: 4 });
+  });
+
+  it.each([
+    ["a higher count", state({ unread_count: 5 })],
+    ["a reply that is not a read state", {}],
+  ])("leaves the row alone for %s", async (_name, body) => {
+    const r = outboxRig();
+    r.server.on(`POST /rooms/${ROOM}/read`, () => ok(body));
+    await seed(r, "rooms", [roomWithCursor(null, { unread_count: 2, last_message_sequence: 3 })]);
+    await seed(r, "outbox", [readEntry()]);
+    await startAsUser(r);
+    expect(await entries(r)).toEqual([]);
+    expect(await unreadOf(r)).toMatchObject({ unread_count: 2 });
   });
 });
 
