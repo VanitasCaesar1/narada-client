@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // Node runs these files as they are (type stripping), so imports carry the .ts extension.
+    "allowImportingTsExtensions": true,
+    // A server, not a library: no declarations.
+    "isolatedDeclarations": false
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}
