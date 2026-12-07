@@ -33,6 +33,7 @@
       "@narada/web": ["./packages/web/src/index.ts"],
       "@narada/react-native": ["./packages/react-native/src/index.ts"],
       "@narada/react": ["./packages/react/src/index.ts"],
+      "@narada/ui-shared": ["./packages/ui-shared/src/index.ts"],
       "@narada/ui-web": ["./packages/ui-web/src/index.ts"]
     }
   }

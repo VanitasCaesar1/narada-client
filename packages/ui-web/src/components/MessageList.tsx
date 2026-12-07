@@ -4,7 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Message } from "@narada/core";
 import { threadItems, useMessages, useRoom } from "@narada/react";
 import type { ThreadItem } from "@narada/react";
-import { formatDayLabel } from "../format";
+import { formatDayLabel } from "@narada/ui-shared";
 import { useDelayedFlag } from "../hooks";
 import { SlotsProvider, useSlot, ViewerContext } from "../slots";
 import type { NaradaComponents } from "../slots";

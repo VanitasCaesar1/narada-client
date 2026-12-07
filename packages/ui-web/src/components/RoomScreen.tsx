@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { Message, PickedFile } from "@narada/core";
 import { useConnection, useMessages, useRoom, useSend, useTyping } from "@narada/react";
-import { roomTitle } from "../format";
+import { copy, roomTitle } from "@narada/ui-shared";
 import { useDocumentVisible } from "../hooks";
 import { SlotsProvider, useSlot } from "../slots";
 import type { NaradaComponents } from "../slots";
@@ -47,7 +47,7 @@ function RoomBody({ roomId, pickAttachments }: RoomScreenProps): ReactElement {
   useEffect(() => setReplyTo(null), [roomId]);
 
   return (
-    <section className="narada-screen narada-room" aria-label={room === undefined ? "Room" : roomTitle(room, me?.userId)}>
+    <section className="narada-screen narada-room" aria-label={room === undefined ? copy.roomFallback : roomTitle(room, me?.userId)}>
       <header className="narada-header">
         <h1 className="narada-title">{room === undefined ? "" : roomTitle(room, me?.userId)}</h1>
       </header>

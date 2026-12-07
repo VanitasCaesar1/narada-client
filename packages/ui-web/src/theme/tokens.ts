@@ -1,6 +1,10 @@
 // The design tokens, one set for both kits (see the design, "UI kits", "Tokens"). The pixel sizes,
 // font sizes and line heights below are this kit's defaults; the token names are the contract.
 
+import { defaultColors, defaultRadii, defaultSpacing, defaultText } from "@narada/ui-shared";
+
+// The token types are declared here, not re-exported from @narada/ui-shared: that package is bundled
+// into this one, and these are the public declarations. The defaults below are checked against them.
 export type ColorToken =
   | "background"
   | "surface"
@@ -74,27 +78,12 @@ export interface NaradaThemeOverrides {
 }
 
 export const defaultTheme: NaradaTheme = {
-  colors: {
-    background: { light: "#ffffff", dark: "#0f1115" },
-    surface: { light: "#f3f4f6", dark: "#1a1d23" },
-    text: { light: "#14161a", dark: "#f1f2f4" },
-    textMuted: { light: "#5f6670", dark: "#9aa1ab" },
-    border: { light: "#dfe2e6", dark: "#2b2f37" },
-    accent: { light: "#2457d6", dark: "#6c9bff" },
-    onAccent: { light: "#ffffff", dark: "#0f1115" },
-    bubbleMine: { light: "#2457d6", dark: "#3b6be0" },
-    onBubbleMine: { light: "#ffffff", dark: "#ffffff" },
-    bubbleTheirs: { light: "#eceef1", dark: "#242830" },
-    onBubbleTheirs: { light: "#14161a", dark: "#f1f2f4" },
-    danger: { light: "#c42b1c", dark: "#ff6b5c" },
-  },
-  radii: { bubble: 18, bubbleJoined: 6, input: 12, avatar: 999 },
-  spacing: { xs: 4, s: 8, m: 12, l: 16, xl: 24 },
+  colors: defaultColors,
+  radii: defaultRadii,
+  spacing: defaultSpacing,
   type: {
     fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    body: { fontSize: 15, lineHeight: 21, fontWeight: 400 },
-    caption: { fontSize: 12, lineHeight: 16, fontWeight: 400 },
-    title: { fontSize: 17, lineHeight: 24, fontWeight: 600 },
+    ...defaultText,
   },
   // "Crisp": enter is longer than exit, a short rise, no spring.
   motion: {

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { InboxRoom } from "@narada/core";
-import { formatRowTime, roomTitle } from "../format";
+import { copy, formatRowTime, roomTitle } from "@narada/ui-shared";
 import { Avatar } from "./Avatar";
 
 export interface RoomRowProps {
@@ -24,7 +24,7 @@ export function RoomRow({ room, onPress }: RoomRowProps): ReactElement {
           {room.unreadCount > 0 && (
             <span className="narada-badge narada-num">
               {room.unreadCount}
-              <span className="narada-visually-hidden"> unread{room.muted ? ", muted" : ""}</span>
+              <span className="narada-visually-hidden">{copy.unread(room.muted)}</span>
             </span>
           )}
         </span>

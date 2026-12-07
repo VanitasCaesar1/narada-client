@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Attachment } from "@narada/core";
 import { useAttachment } from "@narada/react";
-import { formatBytes } from "../format";
+import { copy, formatBytes } from "@narada/ui-shared";
 
 export interface AttachmentGridProps {
   attachments: Attachment[];
@@ -28,9 +28,9 @@ function aspectOf(metadata: Attachment["metadata"]): string {
 
 function FileTile(props: { attachment: Attachment; onOpen(): void }): ReactElement {
   const { attachment, onOpen } = props;
-  const name = attachment.filename ?? "Attachment";
+  const name = attachment.filename ?? copy.message.attachment;
   return (
-    <button type="button" className="narada-tile narada-tile-file" onClick={onOpen} aria-label={`Open ${name}`}>
+    <button type="button" className="narada-tile narada-tile-file" onClick={onOpen} aria-label={copy.attachment.open(name)}>
       <span className="narada-file-name">{name}</span>
       {attachment.sizeBytes !== undefined && <span className="narada-file-size narada-num">{formatBytes(attachment.sizeBytes)}</span>}
     </button>
@@ -45,7 +45,7 @@ function MediaTile(props: { attachment: Attachment; onOpen(): void }): ReactElem
   const refreshedFor = useRef<string | undefined>(undefined);
   const contentType = snapshot.contentType ?? attachment.contentType;
   const kind = kindOf(contentType);
-  const name = snapshot.filename ?? attachment.filename ?? "Attachment";
+  const name = snapshot.filename ?? attachment.filename ?? copy.message.attachment;
   if (kind === "file") return <FileTile attachment={{ ...attachment, filename: name }} onOpen={onOpen} />;
 
   // An expired URL fails to load: ask for a new one, once per URL.
@@ -55,7 +55,7 @@ function MediaTile(props: { attachment: Attachment; onOpen(): void }): ReactElem
     void snapshot.refresh();
   };
   return (
-    <button type="button" className="narada-tile narada-tile-media" onClick={onOpen} aria-label={`Open ${name}`} style={{ aspectRatio: aspectOf(attachment.metadata) }} data-loaded={loaded}>
+    <button type="button" className="narada-tile narada-tile-media" onClick={onOpen} aria-label={copy.attachment.open(name)} style={{ aspectRatio: aspectOf(attachment.metadata) }} data-loaded={loaded}>
       {snapshot.url !== undefined && kind === "video" && (
         <video className="narada-tile-content" src={snapshot.url} preload="metadata" muted playsInline onLoadedData={() => setLoaded(true)} onError={onError} />
       )}
