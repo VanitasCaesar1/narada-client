@@ -533,6 +533,43 @@ describe("the room", () => {
   });
 });
 
+describe("a pending read and the user's own messages", () => {
+  const pendingRead = (sequence: number): Row => ({
+    op_id: "read1",
+    room_id: ROOM,
+    kind: "read",
+    status: "queued",
+    depends_on: [],
+    payload: { message_id: `message${sequence}`, sequence },
+    attempts: 0,
+    server_failures: 0,
+    next_attempt_at: 0,
+    created_at: 5,
+  });
+  const row = (over: Record<string, unknown>): Row => storedRoom(ROOM, {}, { members: MEMBERS, unread_count: 1, last_message_sequence: 3, last_message_sender_id: "user2", ...over });
+
+  it("stays read when the user sends after marking read, in the room and in the inbox", async () => {
+    const r = liveRig();
+    await start(r, [row({})], { outbox: [pendingRead(3)] });
+    const room = await watch(r.live.room(ROOM));
+    const inbox = await watch(r.live.inbox());
+    expect(room.get().room?.unreadCount).toBe(0);
+    // The user's reply is message4: the room's newest message is theirs; the server's count is the old one.
+    await write(r, "rooms", [row({ last_message_sequence: 4, last_message_sender_id: USER_ID })]);
+    expect(room.get().room?.unreadCount).toBe(0);
+    expect(inbox.get().rooms[0]?.unreadCount).toBe(0);
+  });
+
+  it("counts a message of someone else past the read position", async () => {
+    const r = liveRig();
+    await start(r, [row({})], { outbox: [pendingRead(3)] });
+    const room = await watch(r.live.room(ROOM));
+    expect(room.get().room?.unreadCount).toBe(0);
+    await write(r, "rooms", [row({ last_message_sequence: 4, last_message_sender_id: "user2" })]);
+    expect(room.get().room?.unreadCount).toBe(1);
+  });
+});
+
 describe("the inbox", () => {
   const room = (id: string, over: Record<string, unknown> = {}, local: Record<string, unknown> = {}): Row =>
     storedRoom(id, { archived_key: over["archived"] === true ? 1 : 0, activity_key: String(over["last_message_at"] ?? ""), ...local }, { members: MEMBERS, ...over });

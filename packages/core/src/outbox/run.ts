@@ -13,7 +13,8 @@
 import { NaradaError, invalidResponse, sdkError } from "../errors";
 import type { Http } from "../http";
 import { getMeta } from "../meta";
-import type { OutboxEntry, ReadTx, WriteTx } from "../store/types";
+import type { OutboxEntry, ReadTx, Row, WriteTx } from "../store/types";
+import type { RoomRow } from "../sync";
 import { readMessage, storeMessage } from "../timeline/apply";
 import type { MessageRow } from "../timeline/apply";
 import type { TimelineWrite } from "../timeline/timeline";
@@ -167,8 +168,9 @@ export async function execute(prepared: Prepared, deps: RunDeps): Promise<Execut
       return { result: { message_id: messageOf(prepared) } };
     }
     case "read": {
-      await http.post<unknown>(path(room, "/read"), options({ message_id: (entry.payload as ReadPayload).message_id }));
-      return {};
+      const data = await http.post<unknown>(path(room, "/read"), options({ message_id: (entry.payload as ReadPayload).message_id }));
+      const state = readState(data);
+      return state === undefined ? {} : { apply: (tx) => applyReadState(tx, room, state) };
     }
     case "hide_message": {
       await http.post<unknown>(path(room, `/messages/${encodeURIComponent(messageOf(prepared))}/hide`), options());
@@ -187,6 +189,32 @@ export async function execute(prepared: Prepared, deps: RunDeps): Promise<Execut
       return {};
     }
   }
+}
+
+/** What a read reply says about the room (`ReadState`): the user's new unread count, and the room position it was counted at. */
+interface ReadState {
+  unread_count: number;
+  high_water_sequence: number;
+}
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/** The part of a read reply the room row needs; a reply without it is left alone (the live `inbox.updated` brings the same count). */
+function readState(data: unknown): ReadState | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { unread_count, high_water_sequence } = data as Record<string, unknown>;
+  return isCount(unread_count) && isCount(high_water_sequence) ? { unread_count, high_water_sequence } : undefined;
+}
+
+/**
+ * Stores the count a read reply returned on the room row, so it stays right once the `read` entry
+ * is gone. The row only ever goes down, and only when the reply was counted at the row's newest
+ * message or later: a newer message (a live `inbox.updated` got there first) may still be unread.
+ */
+async function applyReadState(tx: WriteTx, roomId: string, state: ReadState): Promise<void> {
+  const row = (await tx.get("rooms", roomId)) as unknown as RoomRow | undefined;
+  if (row === undefined || state.high_water_sequence < row.server.last_message_sequence || state.unread_count >= row.server.unread_count) return;
+  await tx.put("rooms", { ...row, server: { ...row.server, unread_count: state.unread_count } } as unknown as Row);
 }
 
 function messageOf(prepared: Prepared): string {
