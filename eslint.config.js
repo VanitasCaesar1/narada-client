@@ -47,7 +47,8 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["@narada/*/*", "@narada/*/src", "@narada/*/src/**"],
+              // The kit's stylesheet is the one subpath an app imports (design, Group 13).
+              group: ["@narada/*/*", "!@narada/ui-web/styles.css", "@narada/*/src", "@narada/*/src/**"],
               message: "Import a @narada package by its entry point only, not a subpath or its src/ files.",
             },
             {

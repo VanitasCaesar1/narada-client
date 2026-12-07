@@ -1,0 +1,255 @@
+/* The demo's own layout. The kit's colors, spacing and type come from its tokens (--narada-*), which the
+   theme provider sets on its wrapper; the sign-in page is outside it and uses plain colors. */
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  /* The window's height: the theme provider's wrapper is 100% of #root, so the kit's lists have a height to scroll in. */
+  height: 100dvh;
+  font-family: system-ui, sans-serif;
+  background: light-dark(#fff, #111);
+  color: light-dark(#111, #eee);
+}
+
+#root {
+  height: 100%;
+}
+
+/* ── Sign in ── */
+
+.demo-signin {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.demo-signin form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 22rem);
+}
+
+.demo-signin h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.demo-signin p {
+  margin: 0 0 8px;
+}
+
+/* ── Signed in ── */
+
+.demo-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.demo-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.demo-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--narada-space-m);
+  padding: var(--narada-space-s) var(--narada-space-l);
+  border-bottom: 1px solid var(--narada-border);
+  background: var(--narada-surface);
+  font-size: var(--narada-caption-size);
+}
+
+.demo-bar h2 {
+  margin: 0;
+  font-size: var(--narada-body-size);
+}
+
+.demo-actions-row {
+  display: flex;
+  gap: var(--narada-space-s);
+}
+
+.demo-presence {
+  flex: 1;
+  text-align: center;
+  color: var(--narada-textMuted);
+}
+
+.demo-inspector {
+  width: 22rem;
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--narada-border);
+  background: var(--narada-background);
+}
+
+.demo-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--narada-space-m) var(--narada-space-l);
+  font-size: var(--narada-caption-size);
+}
+
+.demo-inspector h3 {
+  margin: var(--narada-space-l) 0 var(--narada-space-s);
+  font-size: var(--narada-caption-size);
+  text-transform: uppercase;
+  color: var(--narada-textMuted);
+}
+
+.demo-inspector table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.demo-inspector th,
+.demo-inspector td {
+  padding: var(--narada-space-xs) var(--narada-space-s);
+  border-bottom: 1px solid var(--narada-border);
+  text-align: left;
+}
+
+.demo-code {
+  font-family: ui-monospace, monospace;
+}
+
+/* On a narrow screen the inspector covers the app instead of sitting beside it. */
+@media (max-width: 45rem) {
+  .demo-inspector {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    z-index: 10;
+    border-left: 0;
+  }
+}
+
+/* ── Buttons and fields ── */
+
+.demo-shell button,
+.demo-dialog button,
+.demo-signin button {
+  font: inherit;
+  padding: var(--narada-space-xs, 4px) var(--narada-space-m, 12px);
+  border: 1px solid light-dark(#bbb, #555);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.demo-shell button[aria-pressed="true"] {
+  background: var(--narada-surface);
+  border-color: var(--narada-accent);
+}
+
+.demo-primary {
+  background: var(--narada-accent, #2563eb) !important;
+  border-color: var(--narada-accent, #2563eb) !important;
+  color: var(--narada-onAccent, #fff) !important;
+}
+
+.demo-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.demo-danger {
+  color: var(--narada-danger) !important;
+}
+
+.demo-error {
+  color: var(--narada-danger, #c62828);
+}
+
+.demo-signin input,
+.demo-dialog input,
+.demo-dialog textarea {
+  font: inherit;
+  padding: 8px;
+  border: 1px solid light-dark(#bbb, #555);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+/* ── Dialogs (the browser's <dialog>, in the top layer, with the theme's tokens inherited) ── */
+
+.demo-dialog {
+  padding: 0;
+  border: 0;
+  border-radius: var(--narada-radius-bubble, 16px);
+  background: var(--narada-background);
+  color: var(--narada-text);
+  width: min(calc(100% - 32px), 24rem);
+  max-height: calc(100dvh - 32px);
+}
+
+.demo-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.demo-dialog-box {
+  padding: var(--narada-space-l);
+}
+
+.demo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--narada-space-m);
+}
+
+.demo-actions h2 {
+  margin: 0;
+  font-size: var(--narada-title-size);
+}
+
+.demo-actions-reactions,
+.demo-row {
+  display: flex;
+  gap: var(--narada-space-s);
+  justify-content: space-between;
+}
+
+.demo-actions-reactions button {
+  font-size: var(--narada-title-size);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .demo-dialog[open] {
+    animation: demo-in 160ms ease-out both;
+  }
+}
+
+@keyframes demo-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
