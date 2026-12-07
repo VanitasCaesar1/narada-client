@@ -1,0 +1,27 @@
+{
+  "name": "@narada/example-minimal-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Chat in 30 lines: an inbox and one room from the web kit.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/core": "workspace:*",
+    "@narada/react": "workspace:*",
+    "@narada/ui-web": "workspace:*",
+    "@narada/web": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "vite": "8.4.1"
+  }
+}
