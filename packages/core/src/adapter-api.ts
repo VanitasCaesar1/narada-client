@@ -66,4 +66,7 @@ export {
 } from "./store/schema";
 
 export { decodeKey, encodeIndexValue, encodeKey } from "./store/encoding";
+// The SQL mapping the SQLite adapters share: each gives `sqlStoreAdapter` a driver over its engine.
+export { sqlStoreAdapter } from "./store/sql";
+export type { SqlDriver, SqlStoreAdapter, SqlValue } from "./store/sql";
 export { openStoreWithRollback, runSteps, tablesAt, validateSchema } from "./store/upgrade";
