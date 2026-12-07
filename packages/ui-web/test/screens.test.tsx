@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function inboxRoom(over: Partial<InboxRoom> = {}): InboxRoom {
-  return { id: "room1", kind: "group", name: "Team", members: [ada, bo], preview: "See you there", lastMessageSenderId: "user2", lastMessageAt: Date.UTC(2030, 2, 5, 12), unreadCount: 0, muted: false, archived: false, ...over };
+  return { id: "room1", kind: "group", name: "Team", members: [ada, bo], me: ada, preview: "See you there", lastMessageSenderId: "user2", lastMessageAt: Date.UTC(2030, 2, 5, 12), unreadCount: 0, muted: false, archived: false, ...over };
 }
 
 describe("InboxScreen", () => {
@@ -51,8 +51,14 @@ describe("InboxScreen", () => {
     expect(onOpenRoom).toHaveBeenCalledWith("room7");
   });
 
-  it("names a room without a name after its members", () => {
+  it("names a direct room without a name after the other member, not the user", () => {
     setup([inboxRoom({ name: null, kind: "direct" })]);
+    expect(screen.getByRole("button", { name: /Bo/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ada/ })).toBeNull();
+  });
+
+  it("names a room without a name after all its members when the room does not list the user", () => {
+    setup([inboxRoom({ name: null, kind: "direct", me: undefined })]);
     expect(screen.getByRole("button", { name: /Ada, Bo/ })).toBeTruthy();
   });
 
