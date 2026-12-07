@@ -1,0 +1,22 @@
+{
+  "name": "@narada/demo-host",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The demo host: a development-only backend that signs a demo user in by name, signs the Narada JWT itself and creates rooms through the admin API. The reference integration a real host copies.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.23",
+    "jose": "6.3.0"
+  },
+  "devDependencies": {
+    "@narada/protocol": "workspace:*",
+    "@types/node": "24.19.4"
+  }
+}
