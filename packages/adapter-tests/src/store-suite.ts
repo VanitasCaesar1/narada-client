@@ -651,7 +651,9 @@ export function storeSuite(h: SuiteHost, open: Open, opts: StoreSuiteOptions = {
     h.test("store: a Blob comes back as a Blob", () =>
       withStore(async (store) => {
         await store.write(["blobs"], (tx) =>
-          tx.put("blobs", { id: "f1", data: new Blob(["hello"], { type: "text/plain" }), name: "a.txt" }),
+          // The cast: React Native's global typings ask for `lastModified` in the options, and a program that
+          // imports `react-native` (a native app's scenario screen) type-checks this file with them.
+          tx.put("blobs", { id: "f1", data: new Blob(["hello"], { type: "text/plain" } as ConstructorParameters<typeof Blob>[1]), name: "a.txt" }),
         );
         const row = await store.read(["blobs"], (tx) => tx.get("blobs", "f1"));
         const data = row?.["data"];
