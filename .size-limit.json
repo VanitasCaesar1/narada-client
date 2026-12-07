@@ -27,5 +27,26 @@
       "react",
       "@narada/core"
     ]
+  },
+  {
+    "name": "@narada/react-native",
+    "path": "packages/react-native/dist/index.mjs",
+    "limit": "10 kB",
+    "gzip": true,
+    "ignore": [
+      "react-native",
+      "expo-crypto",
+      "expo-file-system",
+      "expo-file-system/legacy",
+      "expo-image",
+      "expo-sqlite",
+      "@narada/core"
+    ]
+  },
+  {
+    "name": "@narada/core/adapter",
+    "path": "packages/core/dist/adapter-api.mjs",
+    "limit": "12 kB",
+    "gzip": true
   }
 ]

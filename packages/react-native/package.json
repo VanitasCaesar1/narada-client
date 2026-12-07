@@ -1,0 +1,45 @@
+{
+  "name": "@narada/react-native",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Narada React Native runtime adapter: expo-sqlite store (optional SQLCipher key), the native WebSocket, app state, kept files under app storage and uploads with expo-file-system.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "expo-crypto": "^58.0.0",
+    "expo-file-system": "^58.0.0",
+    "expo-image": "^58.0.0",
+    "expo-sqlite": "^58.0.0",
+    "react-native": ">=0.88.0"
+  },
+  "devDependencies": {
+    "@narada/adapter-tests": "workspace:*",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "expo": "58.1.1",
+    "expo-crypto": "58.0.9",
+    "expo-file-system": "58.0.16",
+    "expo-image": "58.0.19",
+    "expo-sqlite": "58.0.18",
+    "react": "19.3.1",
+    "react-native": "0.88.1"
+  }
+}
