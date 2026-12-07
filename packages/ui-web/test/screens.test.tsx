@@ -178,6 +178,21 @@ describe("RoomScreen", () => {
       expect(fake.api.markRead).not.toHaveBeenCalled();
     });
 
+    it("marks the room read again when its first page lands, as the unread count does not change", () => {
+      const { fake } = setup({ unread: 1 });
+      fake.sources.messages().set({ messages: [], hasOlder: false, isLoadingOlder: false, isLoading: true });
+      fake.api.markRead.mockClear();
+      act(() => fake.sources.messages().set({ messages: [theirs("Hello")], hasOlder: false, isLoadingOlder: false, isLoading: false }));
+      expect(fake.api.markRead).toHaveBeenCalledTimes(1);
+      expect(fake.api.markRead).toHaveBeenCalledWith("room1", undefined);
+    });
+
+    it("does not mark a room with no unread messages read when one arrives", () => {
+      const { fake } = setup({ unread: 0 });
+      act(() => fake.sources.messages().set({ messages: [theirs("Hello")], hasOlder: false, isLoadingOlder: false, isLoading: false }));
+      expect(fake.api.markRead).not.toHaveBeenCalled();
+    });
+
     it("waits until the page is the visible tab", () => {
       const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
       const { fake } = setup({ unread: 2 });
