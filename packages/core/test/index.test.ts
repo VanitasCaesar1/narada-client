@@ -44,6 +44,7 @@ describe("exports", () => {
         "normalizeKey",
         "openStoreWithRollback",
         "runSteps",
+        "sqlStoreAdapter",
         "tablesAt",
         "targetKey",
         "validateSchema",
