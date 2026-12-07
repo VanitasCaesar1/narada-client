@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { OUTBOX_TABLES } from "../../src/outbox/entries";
-import { commit } from "../../src/outbox/run";
+import { CALL_TIMEOUT_MS, commit } from "../../src/outbox/run";
 import { MAX_IN_FLIGHT, pickNext } from "../../src/outbox/scheduler";
 import type { OutboxEntry } from "../../src/store/types";
-import { failure, ok, reply, seed, settle } from "../helpers";
+import { failure, hang, ok, reply, seed, settle } from "../helpers";
 import type { Call } from "../helpers";
 import type { Row } from "../../src/store/types";
 import { ROOM, SEND_PATH, entries, entryOf, entryRow, outboxRig, ownMessage, roomWithCursor, rows, sentReply, startAsUser } from "./rig";
@@ -455,6 +455,26 @@ describe("errors", () => {
     await startAsUser(r);
     for (let i = 0; i < 12; i++) await wake(r, r.timers.delays[0] ?? 0);
     expect(await entryOf(r, "send1")).toMatchObject({ status: "queued", server_failures: 0, attempts: 13, error: { code: "network_error" } });
+  });
+
+  it("a call nobody answers is a lost call after 30 s: the send is tried again with its op id, and the line moves on", async () => {
+    const r = outboxRig();
+    r.server.queue(`POST ${SEND_PATH}`, hang);
+    answerSends(r);
+    await seed(r, "outbox", [entryRow("send1"), entryRow("send2")]);
+    await startAsUser(r);
+    // In flight, and holding the room's line.
+    expect(await entryOf(r, "send1")).toMatchObject({ status: "sending", attempts: 1 });
+    expect(callsTo(r, `POST ${SEND_PATH}`)).toHaveLength(1);
+    expect(r.timers.delays).toEqual([CALL_TIMEOUT_MS]);
+    r.adapter.clock.now += CALL_TIMEOUT_MS;
+    r.timers.fire(CALL_TIMEOUT_MS);
+    await settle(8);
+    expect(await entryOf(r, "send1")).toMatchObject({ status: "queued", server_failures: 0, error: { code: "network_error", details: { timeout: true } } });
+    await wake(r, r.timers.delays[0] ?? 0);
+    const posts = callsTo(r, `POST ${SEND_PATH}`).map((c) => (c.body as { client_message_id: string }).client_message_id);
+    expect(posts).toEqual(["send1", "send1", "send2"]);
+    expect((await entries(r)).map((x) => x.status)).toEqual(["done", "done"]);
   });
 
   it("ten consecutive server failures fail the entry", async () => {

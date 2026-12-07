@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileRow } from "../../src/outbox/entries";
-import { failure, ok, reply, seed, settle } from "../helpers";
+import { CALL_TIMEOUT_MS } from "../../src/outbox/run";
+import { failure, hang, ok, reply, seed, settle } from "../helpers";
 import type { Call } from "../helpers";
 import { file, fakeFiles, fakeUpload } from "./files";
 import type { FakeFiles, FakeUpload } from "./files";
@@ -271,6 +272,29 @@ describe("the upload", () => {
     await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
     await settle(16);
     expect(await ofKind(k.r, "send")).toMatchObject([{ status: "queued", server_failures: 1, error: { code: "upload_incomplete" } }]);
+  });
+
+  it.each([
+    // The file starts over from its kept copy (the one upload rule), so a lost completion sends the second allocation.
+    ["allocate", `POST ${UPLOADS_PATH}`, "upload1"],
+    ["complete", "POST /uploads/upload1/complete", "upload2"],
+  ])("a %s call nobody answers is a lost call after 30 s: the send is tried again and goes through", async (_name, route, uploadId) => {
+    const k = kit();
+    k.up.auto = () => 200;
+    k.r.server.queue(route, hang);
+    await startAsUser(k.r);
+    await k.r.actions.send(ROOM, "x", { attachments: [file("a.png")] });
+    await settle(16);
+    expect(await ofKind(k.r, "send")).toMatchObject([{ status: "sending", phase: "uploading" }]);
+    expect(k.r.timers.delays).toContain(CALL_TIMEOUT_MS);
+    k.r.adapter.clock.now += CALL_TIMEOUT_MS;
+    k.r.timers.fire(CALL_TIMEOUT_MS);
+    await settle(16);
+    expect(await ofKind(k.r, "send")).toMatchObject([{ status: "queued", server_failures: 0, error: { code: "network_error", details: { timeout: true } } }]);
+    await wake(k.r);
+    await settle(16);
+    expect(await ofKind(k.r, "send")).toMatchObject([{ status: "done" }]);
+    expect(bodyOf(k.posts(`POST ${SEND_PATH}`)[0])).toMatchObject({ attachments: [uploadId] });
   });
 
   it("an error of the allocate call follows the catalog: a rejected type fails the send", async () => {

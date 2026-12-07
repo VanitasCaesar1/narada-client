@@ -99,6 +99,13 @@ export async function prepare(tx: ReadTx, entry: OutboxEntry): Promise<Prepared 
 
 // ── Calling ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * An outbox call that gets no answer in this long is a lost call: it fails with a network error and
+ * the entry is tried again (the same `op_id` makes that safe). Without it a request a browser or a
+ * proxy never answers keeps its entry `sending` for good, and with it the room's line.
+ */
+export const CALL_TIMEOUT_MS = 30_000;
+
 export interface RunDeps {
   http: Http;
   signal: AbortSignal;
@@ -126,7 +133,7 @@ export async function execute(prepared: Prepared, deps: RunDeps): Promise<Execut
   const { entry } = prepared;
   const { http, signal } = deps;
   const room = entry.room_id;
-  const options = (body?: unknown) => ({ signal, ...(body === undefined ? {} : { body }) });
+  const options = (body?: unknown) => ({ signal, timeoutMs: CALL_TIMEOUT_MS, ...(body === undefined ? {} : { body }) });
   switch (entry.kind) {
     case "send": {
       const payload = entry.payload as SendPayload;
