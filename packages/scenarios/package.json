@@ -7,7 +7,10 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "test:web": "playwright test",
     "dump-fixture": "node scripts/dump-fixture.ts",
+    "build:browser": "vite build",
+    "serve:browser": "vite build && vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -21,7 +24,9 @@
     "@narada/protocol": "workspace:*",
     "@narada/test-proxy": "workspace:*",
     "@narada/tools-server": "workspace:*",
+    "@playwright/test": "1.65.1",
     "@types/node": "24.19.4",
-    "@types/ws": "8.18.2"
+    "@types/ws": "8.18.2",
+    "vite": "8.4.1"
   }
 }
