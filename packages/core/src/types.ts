@@ -69,6 +69,8 @@ export interface InboxRoom {
   kind: string;
   name: string | null;
   members: Member[];
+  /** The user's own membership; undefined when the room does not list it. A title that names the other members leaves out `me.userId`. */
+  me: Member | undefined;
   /** The decoded text of the newest message, or null when there is none to show (see the design, "Codec boundary"). */
   preview: string | null;
   lastMessageSenderId: string | null;

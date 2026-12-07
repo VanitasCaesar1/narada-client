@@ -620,6 +620,7 @@ describe("the inbox", () => {
         { userId: USER_ID, subject: `subject-${USER_ID}`, role: "member", displayName: "Me", avatarUrl: null },
         { userId: OTHER, subject: `subject-${OTHER}`, role: "member", displayName: "Other", avatarUrl: null },
       ],
+      me: { userId: USER_ID, subject: `subject-${USER_ID}`, role: "member", displayName: "Me", avatarUrl: null },
       preview: null,
       lastMessageSenderId: OTHER,
       lastMessageAt: at(STAMP),

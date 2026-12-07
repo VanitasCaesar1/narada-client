@@ -10,7 +10,7 @@ export interface RoomRowProps {
 
 /** One room of the inbox: who or what it is, its newest message and the number of unread ones. */
 export function RoomRow({ room, onPress }: RoomRowProps): ReactElement {
-  const title = roomTitle(room);
+  const title = roomTitle(room, room.me?.userId);
   return (
     <button type="button" className="narada-room-row" onClick={onPress} data-unread={room.unreadCount > 0} data-muted={room.muted}>
       <Avatar name={title} url={null} />

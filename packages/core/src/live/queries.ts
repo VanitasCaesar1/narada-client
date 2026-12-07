@@ -602,6 +602,7 @@ async function loadInbox(live: Live, ctx: ClientContext, archived: boolean): Pro
       kind: row.server.kind,
       name: row.server.name,
       members: view.members,
+      me: view.me,
       preview: await previewOf(live, ctx, row, raw.newest.get(row.room_id), entries, raw.me),
       lastMessageSenderId: row.server.last_message_sender_id,
       lastMessageAt: parseTime(row.server.last_message_at),
