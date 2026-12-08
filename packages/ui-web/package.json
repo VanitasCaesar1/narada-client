@@ -1,6 +1,6 @@
 {
   "name": "@narada/ui-web",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Narada web UI kit: an inbox, a room screen, a composer and a media viewer for React DOM, built on the public hooks.",
   "license": "Apache-2.0",
   "type": "module",

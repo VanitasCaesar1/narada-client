@@ -1,6 +1,6 @@
 {
   "name": "@narada/web",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The Narada web runtime adapter: Dexie over IndexedDB, tabs on Web Locks, kept files as Blobs with a hashing worker, and XHR uploads.",
   "license": "Apache-2.0",
   "type": "module",

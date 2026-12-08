@@ -1,6 +1,6 @@
 {
   "name": "@narada/protocol",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The Narada server contract: pinned OpenAPI files, generated types, error catalog and event union.",
   "license": "Apache-2.0",
   "type": "module",

@@ -1,6 +1,6 @@
 {
   "name": "@narada/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The Narada client: store, sync, outbox and connection logic with no platform imports.",
   "license": "Apache-2.0",
   "type": "module",

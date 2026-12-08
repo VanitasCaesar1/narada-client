@@ -1,6 +1,6 @@
 {
   "name": "@narada/adapter-tests",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Conformance suites for Narada runtime adapters: run them against a store or a socket implementation.",
   "license": "Apache-2.0",
   "type": "module",

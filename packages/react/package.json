@@ -1,6 +1,6 @@
 {
   "name": "@narada/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "React bindings for the Narada client: a provider, hooks over the live queries, and thread helpers.",
   "license": "Apache-2.0",
   "type": "module",
