@@ -44,6 +44,20 @@
     ]
   },
   {
+    "name": "@narada/ui-native",
+    "path": "packages/ui-native/dist/index.mjs",
+    "limit": "15 kB",
+    "gzip": true,
+    "ignore": [
+      "react",
+      "react/jsx-runtime",
+      "react-native",
+      "expo-image",
+      "@narada/react",
+      "@narada/core"
+    ]
+  },
+  {
     "name": "@narada/core/adapter",
     "path": "packages/core/dist/adapter-api.mjs",
     "limit": "12 kB",
