@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type { ReactElement } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useInbox } from "@narada/react";
+import { copy } from "@narada/ui-shared";
 import { useDelayedFlag } from "../hooks";
 import { SlotsProvider, useSlot } from "../slots";
 import type { NaradaComponents } from "../slots";
@@ -43,13 +44,13 @@ function InboxBody({ onOpenRoom }: InboxScreenProps): ReactElement {
     overscan: 6,
   });
   return (
-    <section className="narada-screen narada-inbox" aria-label="Chats">
+    <section className="narada-screen narada-inbox" aria-label={copy.inbox.title}>
       <header className="narada-header">
-        <h1 className="narada-title">Chats</h1>
+        <h1 className="narada-title">{copy.inbox.title}</h1>
       </header>
       <div className="narada-inbox-scroll" ref={scrollRef} aria-busy={isLoading}>
         {showSkeleton && <SkeletonRows />}
-        {!isLoading && rooms.length === 0 && <p className="narada-empty">No conversations yet.</p>}
+        {!isLoading && rooms.length === 0 && <p className="narada-empty">{copy.inbox.empty}</p>}
         <ul className="narada-rows" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {
             const room = rooms[row.index];

@@ -1,9 +1,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent, ReactElement } from "react";
 import type { Message } from "@narada/core";
-import { bubbleCorners, replySnippet, useMessage, useSend } from "@narada/react";
+import { bubbleCorners, useMessage, useSend } from "@narada/react";
 import type { GroupPosition } from "@narada/react";
-import { formatClock } from "../format";
+import { copy, formatClock, replyText } from "@narada/ui-shared";
 import { useSlot, ViewerContext } from "../slots";
 import { AttachmentGrid } from "./AttachmentGrid";
 import { MediaViewer } from "./MediaViewer";
@@ -41,9 +41,7 @@ function cornerStyle(position: GroupPosition, isMine: boolean): CSSProperties {
 
 function ReplyQuote({ roomId, replyToKey }: { roomId: string; replyToKey: string }): ReactElement {
   const target = useMessage(roomId, replyToKey);
-  let text: string;
-  if (target === undefined) text = "Earlier message";
-  else text = replySnippet(target) ?? (target.deleted ? "Message deleted" : "Attachment");
+  const text = replyText(target);
   return (
     <div className="narada-quote">
       {target !== undefined && <span className="narada-quote-name">{target.sender.displayName}</span>}
@@ -122,15 +120,15 @@ export function MessageBubble({ message, position, isMine, showSender, onRetry, 
           >
             {message.replyToKey !== null && <ReplyQuote roomId={message.roomId} replyToKey={message.replyToKey} />}
             {message.deleted ? (
-              <span className="narada-deleted">Message deleted</span>
+              <span className="narada-deleted">{copy.message.deleted}</span>
             ) : (
               message.text !== null && message.text !== "" && <span className="narada-text">{message.text}</span>
             )}
             {!message.deleted && message.attachments.length > 0 && <Grid attachments={message.attachments} onOpen={openViewer} />}
-            {message.uploadProgress !== undefined && message.status === "pending" && <progress className="narada-upload" value={message.uploadProgress} max={1} aria-label="Uploading" />}
+            {message.uploadProgress !== undefined && message.status === "pending" && <progress className="narada-upload" value={message.uploadProgress} max={1} aria-label={copy.message.uploading} />}
           </div>
           {actionable && (
-            <button type="button" className="narada-more" aria-label="Message actions" onClick={() => onLongPress(message)}>
+            <button type="button" className="narada-more" aria-label={copy.message.actions} onClick={() => onLongPress(message)}>
               ···
             </button>
           )}
@@ -145,19 +143,19 @@ export function MessageBubble({ message, position, isMine, showSender, onRetry, 
         )}
         {showMeta && (
           <div className="narada-meta">
-            {message.status === "pending" && <span>Sending…</span>}
+            {message.status === "pending" && <span>{copy.message.sending}</span>}
             {message.status === "failed" && (
               <>
-                <span className="narada-failed">Not sent</span>
+                <span className="narada-failed">{copy.message.notSent}</span>
                 <button type="button" className="narada-link" onClick={() => (onRetry === undefined ? message.retry() : onRetry(message))}>
-                  Retry
+                  {copy.message.retry}
                 </button>
                 <button type="button" className="narada-link" onClick={() => message.discard()}>
-                  Discard
+                  {copy.message.discard}
                 </button>
               </>
             )}
-            {message.status === "sent" && message.editedAt !== null && <span>Edited</span>}
+            {message.status === "sent" && message.editedAt !== null && <span>{copy.message.edited}</span>}
             {message.status === "sent" && lastOfGroup && (
               <time className="narada-num" dateTime={new Date(message.createdAt).toISOString()}>
                 {formatClock(message.createdAt)}

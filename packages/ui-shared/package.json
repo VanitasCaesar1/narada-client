@@ -1,0 +1,24 @@
+{
+  "name": "@narada/ui-shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Copy, formatting helpers and token defaults the Narada UI kits share. Internal: tsdown bundles it into @narada/ui-web and @narada/ui-native, and it is never published.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@narada/core": "workspace:*",
+    "@narada/react": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "react": "19.3.1"
+  }
+}

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, KeyboardEvent, ReactElement } from "react";
 import type { PickedFile } from "@narada/core";
-import { replySnippet, useMessage, useRoom, useSend, useTyping } from "@narada/react";
+import { useMessage, useRoom, useSend, useTyping } from "@narada/react";
+import { copy, replyText } from "@narada/ui-shared";
 import { useDrafts } from "../theme/provider";
 
 export interface ComposerProps {
@@ -15,15 +16,15 @@ export interface ComposerProps {
 
 function ReplyPreview({ roomId, replyKey, onCancel }: { roomId: string; replyKey: string; onCancel?: () => void }): ReactElement {
   const target = useMessage(roomId, replyKey);
-  const text = target === undefined ? "Earlier message" : (replySnippet(target) ?? (target.deleted ? "Message deleted" : "Attachment"));
+  const text = replyText(target);
   return (
     <div className="narada-reply">
       <div className="narada-reply-text">
-        <span className="narada-quote-name">{target?.sender.displayName ?? "Reply"}</span>
+        <span className="narada-quote-name">{target?.sender.displayName ?? copy.composer.reply}</span>
         <span className="narada-quote-text">{text}</span>
       </div>
       <button type="button" className="narada-link" onClick={onCancel}>
-        Cancel
+        {copy.composer.cancel}
       </button>
     </div>
   );
@@ -57,7 +58,7 @@ export function Composer({ roomId, replyTo = null, onCancelReply, pickAttachment
   }, [replyTo]);
 
   if (permissions?.send === false) {
-    return <div className="narada-composer-closed">You can't send messages in this room.</div>;
+    return <div className="narada-composer-closed">{copy.composer.closed}</div>;
   }
 
   const empty = draft.trim() === "" && files.length === 0;
@@ -116,12 +117,12 @@ export function Composer({ roomId, replyTo = null, onCancelReply, pickAttachment
     >
       {replyTo !== null && <ReplyPreview roomId={roomId} replyKey={replyTo} {...(onCancelReply === undefined ? {} : { onCancel: onCancelReply })} />}
       {files.length > 0 && (
-        <ul className="narada-files" aria-label="Files to send">
+        <ul className="narada-files" aria-label={copy.composer.filesLabel}>
           {files.map((file, i) => (
             <li key={`${file.name}:${i}`} className="narada-file-chip">
               <span>{file.name}</span>
-              <button type="button" className="narada-link" aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, at) => at !== i))}>
-                Remove
+              <button type="button" className="narada-link" aria-label={copy.composer.removeFile(file.name)} onClick={() => setFiles((current) => current.filter((_, at) => at !== i))}>
+                {copy.composer.remove}
               </button>
             </li>
           ))}
@@ -129,17 +130,17 @@ export function Composer({ roomId, replyTo = null, onCancelReply, pickAttachment
       )}
       {failed && (
         <div role="alert" className="narada-composer-error">
-          Couldn't send. Try again.
+          {copy.composer.failed}
         </div>
       )}
       <div className="narada-composer-row">
         {pickAttachments !== undefined && room?.canUpload === true && (
           <button type="button" className="narada-button" onClick={() => void attach()}>
-            Attach
+            {copy.composer.attach}
           </button>
         )}
         <label className="narada-visually-hidden" htmlFor={`narada-composer-${roomId}`}>
-          Message
+          {copy.composer.message}
         </label>
         <textarea
           id={`narada-composer-${roomId}`}
@@ -154,7 +155,7 @@ export function Composer({ roomId, replyTo = null, onCancelReply, pickAttachment
           onKeyDown={onInputKeyDown}
         />
         <button type="submit" className="narada-button narada-button-primary" disabled={empty}>
-          Send
+          {copy.composer.send}
         </button>
       </div>
     </form>

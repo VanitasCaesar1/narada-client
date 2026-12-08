@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { Sender } from "@narada/core";
-import { typingLabel } from "../format";
+import { typingLabel } from "@narada/ui-shared";
 
 export interface TypingIndicatorProps {
   users: Sender[];

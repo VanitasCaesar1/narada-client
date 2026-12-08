@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { useAttachment } from "@narada/react";
+import { copy } from "@narada/ui-shared";
 import { useModal } from "../hooks";
 import { Overlay, useNaradaTheme } from "../theme/provider";
 
@@ -16,7 +17,7 @@ function Stage({ attachmentId }: { attachmentId: string }): ReactElement {
   const snapshot = useAttachment(attachmentId);
   const refreshedFor = useRef<string | undefined>(undefined);
   const { url, contentType, status } = snapshot;
-  const name = snapshot.filename ?? "Attachment";
+  const name = snapshot.filename ?? copy.message.attachment;
 
   // Playback that fails on an expired URL asks for a new one, once per URL.
   const onError = (): void => {
@@ -34,16 +35,16 @@ function Stage({ attachmentId }: { attachmentId: string }): ReactElement {
   if (url !== undefined && contentType !== undefined) {
     return (
       <a className="narada-viewer-file" href={url} target="_blank" rel="noopener noreferrer">
-        Open {name}
+        {copy.viewer.open(name)}
       </a>
     );
   }
   if (status === "error" || status === "expired") {
     return (
       <div className="narada-viewer-note">
-        <span>Can't load this file.</span>
+        <span>{copy.viewer.cantLoad}</span>
         <button type="button" className="narada-button" onClick={() => void snapshot.refresh()}>
-          Try again
+          {copy.viewer.tryAgain}
         </button>
       </div>
     );
@@ -81,7 +82,7 @@ export function MediaViewer({ attachmentIds, index, onClose }: MediaViewerProps)
         className="narada-viewer"
         role="dialog"
         aria-modal="true"
-        aria-label={snapshot.filename ?? "Attachment"}
+        aria-label={snapshot.filename ?? copy.message.attachment}
         tabIndex={-1}
         data-state={modal.closing ? "closing" : "open"}
         onKeyDown={onKeyDown}
@@ -93,23 +94,23 @@ export function MediaViewer({ attachmentIds, index, onClose }: MediaViewerProps)
           <span className="narada-viewer-caption">{snapshot.filename}</span>
           {count > 1 && (
             <span className="narada-viewer-count narada-num">
-              {at + 1} / {count}
+              {copy.viewer.position(at + 1, count)}
             </span>
           )}
           <button type="button" className="narada-button" data-autofocus onClick={modal.requestClose}>
-            Close
+            {copy.viewer.close}
           </button>
         </div>
         <div className="narada-viewer-body" data-dismiss="">
           {count > 1 && (
             <button type="button" className="narada-button narada-viewer-step" onClick={() => step(-1)}>
-              Previous
+              {copy.viewer.previous}
             </button>
           )}
           <Stage key={id} attachmentId={id} />
           {count > 1 && (
             <button type="button" className="narada-button narada-viewer-step" onClick={() => step(1)}>
-              Next
+              {copy.viewer.next}
             </button>
           )}
         </div>

@@ -10,6 +10,7 @@ export default defineConfig({
       { find: "@narada/core/adapter", replacement: src("../core/src/adapter-api.ts") },
       { find: "@narada/core", replacement: src("../core/src/index.ts") },
       { find: "@narada/react", replacement: src("../react/src/index.ts") },
+      { find: "@narada/ui-shared", replacement: src("../ui-shared/src/index.ts") },
     ],
   },
 });
